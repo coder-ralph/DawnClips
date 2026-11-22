@@ -12,6 +12,7 @@ import { Button, buttonClasses } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { inputClass } from "@/components/ui/field";
 import { ImageLightbox } from "@/components/ui/image-lightbox";
+import { LinkedText } from "@/components/ui/linked-text";
 import { RelativeTime } from "@/components/ui/relative-time";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useToast } from "@/components/ui/toast";
@@ -29,6 +30,8 @@ type Comment = {
   parent_id: string | null;
   content: string | null;
   created_at: string;
+  /** Set only when the text was changed after it was posted. */
+  edited_at?: string | null;
   deleted: boolean;
   is_own: boolean;
   likes_count: number;
@@ -291,7 +294,13 @@ export function CommentSection({
     const trimmed = draft.trim();
     if (!trimmed) return;
     const previous = comments;
-    setComments((current) => current.map((item) => (item.id === id ? { ...item, content: trimmed } : item)));
+    const current = comments.find((item) => item.id === id);
+    // Saving the same text changes nothing, so it is not marked Edited.
+    if (current && (current.content ?? "") === trimmed) {
+      setEditing(null);
+      return;
+    }
+    setComments((list) => list.map((item) => (item.id === id ? { ...item, content: trimmed, edited_at: new Date().toISOString() } : item)));
     setEditing(null);
     const response = await fetch(`/api/comments/${id}`, {
       method: "PATCH",
@@ -300,8 +309,11 @@ export function CommentSection({
     }).catch(() => null);
     if (!response?.ok) {
       setComments(previous);
-      toast("Could not edit the comment.", "error");
+      toast(response ? await apiErrorMessage(response, "Could not edit the comment.") : "Could not edit the comment. Check your connection.", "error");
+      return;
     }
+    const body = (await response.json().catch(() => null)) as { edited_at?: string | null } | null;
+    if (body?.edited_at) setComments((list) => list.map((item) => (item.id === id ? { ...item, edited_at: body.edited_at } : item)));
   }
 
   async function toggleLike(id: string) {
@@ -382,19 +394,22 @@ export function CommentSection({
   function renderComment(comment: Comment, depth: number) {
     const replies = depth < MAX_DEPTH ? repliesOf(comment.id) : [];
     const canAct = !comment.id.startsWith("temp-");
+    const hasThread = replies.length > 0;
+    // Distance from a reply's left edge back to the middle of this comment's avatar (half the avatar plus the gap).
+    const avatar = depth === 0 ? 36 : 28;
     return (
-      <li key={comment.id}>
-        <div className={cn("flex gap-3", depth === 0 ? "px-4 py-3 md:px-5" : "pt-3")}>
+      <li key={comment.id} className={cn(depth > 0 && "thread-reply")}>
+        <div className={cn("flex gap-3", depth === 0 ? "px-4 pt-3 md:px-5" : "pt-3", depth === 0 && !hasThread && "pb-3")}>
           <div className="flex flex-col items-center">
             <ProfileHoverLink username={comment.username} href={`/profile/${comment.username}`} tabIndex={-1} aria-hidden="true" className="rounded-full">
-              <Avatar src={comment.avatar_url} name={comment.display_name} size={depth === 0 ? 36 : 28} />
+              <Avatar src={comment.avatar_url} name={comment.display_name} size={avatar} />
             </ProfileHoverLink>
             {replies.length > 0 || replyTo === comment.id ? <span className="mt-2 w-0.5 flex-1 rounded-full bg-line" /> : null}
           </div>
           <div className="min-w-0 flex-1">
             <p className="text-sm leading-5">
               <ProfileHoverLink username={comment.username} href={`/profile/${comment.username}`} className="font-semibold hover:underline">{comment.display_name}</ProfileHoverLink>
-              <span className="text-muted"> · <RelativeTime value={comment.created_at} /></span>
+              <span className="text-muted"> · <RelativeTime value={comment.created_at} />{comment.edited_at ? " · Edited" : ""}</span>
             </p>
             {editing === comment.id ? (
               <form action={() => void saveEdit(comment.id)} className="mt-2 space-y-2">
@@ -413,7 +428,7 @@ export function CommentSection({
               </form>
             ) : (
               <>
-                {comment.content ? <p className="mt-0.5 whitespace-pre-wrap break-words text-[15px] leading-6">{comment.content}</p> : null}
+                {comment.content ? <p className="mt-0.5 whitespace-pre-wrap break-words text-[15px] leading-6"><LinkedText text={comment.content} /></p> : null}
                 {comment.media ? (
                   brokenImages[comment.media.id] ? (
                     <p className="mt-1.5 inline-flex items-center gap-1.5 rounded-xl bg-card px-3 py-2 text-xs text-muted">
@@ -506,9 +521,16 @@ export function CommentSection({
                 />
               </div>
             ) : null}
-            {replies.length > 0 ? <ul>{replies.map((item) => renderComment(item, depth + 1))}</ul> : null}
           </div>
         </div>
+        {hasThread ? (
+          <ul
+            className={cn("thread-replies", depth === 0 ? "pb-3 pl-[calc(1rem+48px)] md:pl-[calc(1.25rem+48px)]" : "pl-10")}
+            style={{ "--thread-x": `${avatar / 2 + 12}px` } as React.CSSProperties}
+          >
+            {replies.map((item) => renderComment(item, depth + 1))}
+          </ul>
+        ) : null}
       </li>
     );
   }

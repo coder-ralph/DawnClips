@@ -18,6 +18,7 @@ type Db = {
 const schemaUrl = new URL("../supabase/schema.sql", import.meta.url);
 const phase15Url = new URL("../supabase/schema-phase15.sql", import.meta.url);
 const phase16Url = new URL("../supabase/schema-phase16.sql", import.meta.url);
+const phase17Url = new URL("../supabase/schema-phase17.sql", import.meta.url);
 
 let dbPromise: Promise<Db | null> | null = null;
 function openDb(): Promise<Db | null> {
@@ -125,18 +126,22 @@ const feed = async (db: Db, who: User | null, name = "latest", limit = 8) =>
   rpc<{ clips: FeedClip[]; next_cursor: { created_at: string; id: string; score: number } | null }>(db, who, "list_feed($1, null, null, null, $2)", [name, limit]);
 const feedIds = async (db: Db, who: User | null) => (await feed(db, who)).clips.map((clip) => clip.id);
 
-test("phase 15 is part of schema.sql, phase 16 is the end of it, and both can be run again without changing data", async (t) => {
+test("phase 15 and 16 are part of schema.sql, phase 17 is the end of it, and all can be run again without changing data", async (t) => {
   const schema = readFileSync(schemaUrl, "utf8");
   const phase = readFileSync(phase15Url, "utf8");
   const phase16 = readFileSync(phase16Url, "utf8");
+  const phase17 = readFileSync(phase17Url, "utf8");
   assert.ok(schema.includes(phase.trimEnd()), "schema.sql must contain schema-phase15.sql as written");
-  assert.ok(schema.trimEnd().endsWith(phase16.trimEnd()), "schema.sql must end with schema-phase16.sql");
-  assert.ok(schema.indexOf(phase.trimEnd()) < schema.lastIndexOf(phase16.trimEnd()), "phase 16 comes after phase 15");
+  assert.ok(schema.includes(phase16.trimEnd()), "schema.sql must contain schema-phase16.sql as written");
+  assert.ok(schema.trimEnd().endsWith(phase17.trimEnd()), "schema.sql must end with schema-phase17.sql");
+  assert.ok(schema.indexOf(phase.trimEnd()) < schema.indexOf(phase16.trimEnd()), "phase 16 comes after phase 15");
+  assert.ok(schema.indexOf(phase16.trimEnd()) < schema.lastIndexOf(phase17.trimEnd()), "phase 17 comes after phase 16");
   await withDb(t, async (db) => {
     const owner = await newUser(db, "Again");
     const post = await newPhotoPost(db, owner, [[100, 100], [200, 100]]);
     await db.exec(phase);
     await db.exec(phase16);
+    await db.exec(phase17);
     const { rows } = await db.query("select count(*)::int as n from public.post_media where post_id = $1", [post]);
     assert.equal(rows[0].n, 2);
   });
@@ -532,5 +537,151 @@ test("deleting a photo post removes its images' rows and its comments' image row
     await db.query("delete from public.clips where id = $1", [post]);
     assert.equal(Number((await db.query("select count(*) as n from public.post_media where post_id = $1", [post])).rows[0].n), 0);
     assert.equal(Number((await db.query("select count(*) as n from public.comment_media where id = $1", [image])).rows[0].n), 0);
+  });
+});
+
+
+// ---------------------------------------------------------------------------
+// Phase 17: edit photo-post captions, edited comments, safer reports
+// ---------------------------------------------------------------------------
+
+type Edited = { id: string; title: string; description: string; hero_tags: string[]; edited_at: string | null; editable_until: string | null };
+const editClip = (db: Db, who: User, id: string, title: string, description = "", tags: string[] = []) =>
+  rpc<Edited>(db, who, "edit_clip($1::uuid, $2, $3, $4::text[])", [id, title, description, tags]);
+const longAgo = (db: Db, id: string) =>
+  db.query("update public.clips set created_at = now() - interval '1 year', published_at = now() - interval '1 year' where id = $1", [id]);
+
+test("phase 17: the owner can edit an old photo post's caption; images, order and dates stay exactly as they were", async (t) => {
+  await withDb(t, async (db) => {
+    const owner = await newUser(db, "Editor");
+    const post = await newPhotoPost(db, owner, [[100, 200], [300, 200], [50, 50]], "public", "First caption");
+    await longAgo(db, post);
+    const before = (await db.query("select id, position, width, height from public.post_media where post_id = $1 order by position", [post])).rows;
+    const dates = (await db.query("select created_at, published_at, visibility, user_id from public.clips where id = $1", [post])).rows[0];
+
+    const edited = await editClip(db, owner, post, "A year later", "More words\n\nand a paragraph", ["mage"]);
+    assert.equal(edited.title, "A year later");
+    assert.equal(edited.description, "More words\n\nand a paragraph");
+    assert.ok(edited.edited_at, "the post is marked edited");
+    assert.equal(edited.editable_until, null);
+
+    const after = (await db.query("select id, position, width, height from public.post_media where post_id = $1 order by position", [post])).rows;
+    assert.deepEqual(after, before);
+    const row = (await db.query("select created_at, published_at, visibility, user_id, kind from public.clips where id = $1", [post])).rows[0];
+    assert.deepEqual({ ...row, kind: undefined }, { ...dates, kind: undefined });
+    assert.equal(row.kind, "photo");
+    assert.equal((await db.query("select count(*)::int as n from public.clips where user_id = $1", [owner.id])).rows[0].n, 1);
+
+    // The caption may be emptied (a photo post needs none); saving without a change does not move the Edited time.
+    const cleared = await editClip(db, owner, post, "", "");
+    assert.equal(cleared.title, "");
+    const same = await editClip(db, owner, post, "", "");
+    assert.equal(same.edited_at, cleared.edited_at);
+  });
+});
+
+test("phase 17: only the owner edits, a video keeps its 15-minute window and needs a first line, 500 characters at most", async (t) => {
+  await withDb(t, async (db) => {
+    const owner = await newUser(db, "Owner");
+    const other = await newUser(db, "Other");
+    const photo = await newPhotoPost(db, owner, [[10, 10]], "public", "mine");
+    const video = await newVideo(db, owner, "Clip");
+    await assert.rejects(editClip(db, other, photo, "hijack"), /not allowed/);
+    await assert.rejects(rpc(db, null, "edit_clip($1::uuid, 'x', '', '{}')", [photo]), /permission denied|unauthorized/);
+    assert.equal((await db.query("select title from public.clips where id = $1", [photo])).rows[0].title, "mine");
+
+    await assert.rejects(editClip(db, owner, video, ""), /invalid clip/);
+    await editClip(db, owner, video, "Fresh edit");
+    await longAgo(db, video);
+    await assert.rejects(editClip(db, owner, video, "Too late"), /edit window closed/);
+
+    // 500 in total: first line + one line break + details. Counted in characters, not bytes.
+    const okText = "é".repeat(498);
+    await editClip(db, owner, photo, "t", okText);
+    await assert.rejects(editClip(db, owner, photo, "t", "é".repeat(499)), /invalid clip/);
+    await editClip(db, owner, photo, "😀".repeat(120), "x".repeat(379));
+    await assert.rejects(editClip(db, owner, photo, "😀".repeat(120), "x".repeat(380)), /invalid clip/);
+    await assert.rejects(editClip(db, owner, photo, "t".repeat(121)), /invalid clip/);
+  });
+});
+
+test("phase 17: an owner still cannot change old text with a plain update (the 15-minute guard is unchanged)", async (t) => {
+  await withDb(t, async (db) => {
+    const owner = await newUser(db, "Direct");
+    const photo = await newPhotoPost(db, owner, [[10, 10]], "public", "x");
+    await longAgo(db, photo);
+    await assert.rejects(asUser(db, owner.sub, () => db.query("update public.clips set title = 'sneaky' where id = $1", [photo])), /edit window closed|permission denied|row-level security/);
+  });
+});
+
+test("phase 17: a comment or reply is marked edited only when its text really changed", async (t) => {
+  await withDb(t, async (db) => {
+    const owner = await newUser(db, "Poster");
+    const fan = await newUser(db, "Commenter");
+    const post = await newPhotoPost(db, owner, [[10, 10]]);
+    const comment = await rpc<{ id: string }>(db, fan, "add_comment($1::uuid, null, $2)", [post, "first"]);
+    const reply = await rpc<{ id: string }>(db, owner, "add_comment($1::uuid, $2::uuid, $3)", [post, comment.id, "reply"]);
+    type Listed = Array<{ id: string; content: string; edited_at: string | null }>;
+    const listed = async () => await rpc<Listed>(db, fan, "list_comments($1::uuid)", [post]);
+    assert.equal((await listed()).find((row) => row.id === comment.id)?.edited_at, null);
+
+    await rpc(db, fan, "edit_comment($1::uuid, 'first')", [comment.id]);
+    assert.equal((await listed()).find((row) => row.id === comment.id)?.edited_at, null, "no change, no mark");
+    const changed = await rpc<{ edited_at: string }>(db, fan, "edit_comment($1::uuid, 'first, fixed')", [comment.id]);
+    assert.ok(changed.edited_at);
+    const row = (await listed()).find((item) => item.id === comment.id);
+    assert.equal(row?.content, "first, fixed");
+    assert.ok(row?.edited_at);
+
+    await rpc(db, owner, "edit_comment($1::uuid, 'reply, edited')", [reply.id]);
+    assert.ok((await listed()).find((item) => item.id === reply.id)?.edited_at, "replies are marked too");
+    await assert.rejects(rpc(db, fan, "edit_comment($1::uuid, 'not yours')", [reply.id]), /not allowed/);
+  });
+});
+
+test("phase 17: reports go through report_content: not your own post, comment or profile, not unseen targets, no duplicates", async (t) => {
+  await withDb(t, async (db) => {
+    const owner = await newUser(db, "Reported");
+    const reader = await newUser(db, "Reader");
+    const photo = await newPhotoPost(db, owner, [[10, 10]]);
+    const hidden = await newPhotoPost(db, owner, [[10, 10]], "private");
+    const comment = await rpc<{ id: string }>(db, reader, "add_comment($1::uuid, null, 'hello')", [photo]);
+
+    const first = await rpc<{ ok: boolean; duplicate: boolean }>(db, reader, "report_content('clip', $1::uuid, 'spam', 'looks like spam')", [photo]);
+    assert.deepEqual(first, { ok: true, duplicate: false });
+    const again = await rpc<{ duplicate: boolean }>(db, reader, "report_content('clip', $1::uuid, 'hate', '')", [photo]);
+    assert.equal(again.duplicate, true);
+    assert.equal((await db.query("select count(*)::int as n from public.reports where target_id = $1", [photo])).rows[0].n, 1);
+    const stored = (await db.query("select reporter_id, target_type, reason, description, status from public.reports where target_id = $1", [photo])).rows[0];
+    assert.deepEqual(stored, { reporter_id: reader.id, target_type: "clip", reason: "spam", description: "looks like spam", status: "open" });
+
+    await assert.rejects(rpc(db, owner, "report_content('clip', $1::uuid, 'spam', '')", [photo]), /self report/);
+    await assert.rejects(rpc(db, reader, "report_content('comment', $1::uuid, 'spam', '')", [comment.id]), /self report/);
+    await assert.rejects(rpc(db, owner, "report_content('profile', $1::uuid, 'spam', '')", [owner.id]), /self report/);
+    await assert.rejects(rpc(db, reader, "report_content('clip', $1::uuid, 'spam', '')", [hidden]), /report target/);
+    await assert.rejects(rpc(db, reader, "report_content('clip', gen_random_uuid(), 'spam', '')"), /report target/);
+    await assert.rejects(rpc(db, reader, "report_content('clip', $1::uuid, 'nonsense', '')", [photo]), /invalid report/);
+    await assert.rejects(rpc(db, reader, "report_content('clip', $1::uuid, 'spam', $2)", [photo, "x".repeat(1001)]), /invalid report/);
+    await assert.rejects(rpc(db, null, "report_content('clip', $1::uuid, 'spam', '')", [photo]), /permission denied|unauthorized/);
+
+    // The owner can report someone else's comment on their own post, and a visible profile.
+    assert.equal((await rpc<{ ok: boolean }>(db, owner, "report_content('comment', $1::uuid, 'harassment', '')", [comment.id])).ok, true);
+    assert.equal((await rpc<{ ok: boolean }>(db, reader, "report_content('profile', $1::uuid, 'other', '')", [owner.id])).ok, true);
+  });
+});
+
+test("phase 17: reports cannot be inserted straight into the table by a signed-in client", async (t) => {
+  await withDb(t, async (db) => {
+    const owner = await newUser(db, "Target");
+    const reader = await newUser(db, "Direct");
+    const post = await newPhotoPost(db, owner, [[10, 10]]);
+    await assert.rejects(
+      asUser(db, reader.sub, () => db.query("insert into public.reports (reporter_id, target_type, target_id, reason) values ($1, 'clip', $2, 'spam')", [reader.id, post])),
+      /permission denied/,
+    );
+    // Reading back one's own reports still works.
+    await rpc(db, reader, "report_content('clip', $1::uuid, 'spam', '')", [post]);
+    const mine = await asUser(db, reader.sub, () => db.query("select count(*)::int as n from public.reports"));
+    assert.equal(mine.rows[0].n, 1);
   });
 });

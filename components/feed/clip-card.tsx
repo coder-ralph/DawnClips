@@ -20,6 +20,8 @@ import { getCachedPlayback, warmVideo } from "@/lib/playback-cache";
 import { formatCount } from "@/lib/video";
 import type { FeedClip } from "@/types/clips";
 import { clipPath } from "@/lib/routes";
+import { LinkedText } from "@/components/ui/linked-text";
+import { hasLinks } from "@/lib/linkify";
 import { seedViewer } from "@/lib/viewer-seed";
 import { SeededLink } from "@/components/feed/seeded-link";
 
@@ -208,10 +210,12 @@ export function ClipCard({
               onDeleted={onRemoved ? () => onRemoved(clip.id) : undefined}
             />
           </div>
-          <h2 id={`clip-${clip.id}-title`} className={text.title ? "mt-0.5 text-[15px] font-medium leading-6" : "sr-only"}>
-            <SeededLink href={clipPath(clip)} seed={clip}>{text.title || "Photo post"}</SeededLink>
+          <h2 id={`clip-${clip.id}-title`} className={text.title ? "mt-0.5 break-words text-[15px] font-medium leading-6" : "sr-only"}>
+            {/* A first line that holds an address shows it as a link instead; the post still opens from its picture, time and comment count. */}
+            {hasLinks(text.title) ? <LinkedText text={text.title} /> : <SeededLink href={clipPath(clip)} seed={clip}>{text.title || "Photo post"}</SeededLink>}
           </h2>
-          {text.description ? <p className="line-clamp-2 whitespace-pre-line text-sm leading-6 text-muted">{text.description}</p> : null}
+          {/* The whole text is shown, never cut off: line breaks are kept and long words or addresses wrap. */}
+          {text.description ? <p className="whitespace-pre-wrap break-words text-sm leading-6 text-muted"><LinkedText text={text.description} /></p> : null}
           <HeroChips tags={text.heroTags} />
           {photo ? null : <MomentChips moments={clip.moments} controller={controller} onJump={() => onVisible(clip.id)} />}
         </div>

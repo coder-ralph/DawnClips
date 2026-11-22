@@ -2,20 +2,21 @@
 
 import { useId, useState } from "react";
 import { Button } from "@/components/ui/button";
+import { CharCounter } from "@/components/ui/char-counter";
 import { Dialog } from "@/components/ui/dialog";
 import { Modal } from "@/components/ui/modal";
 import { useToast } from "@/components/ui/toast";
 import { HeroCombobox } from "@/components/upload/hero-combobox";
 import { apiErrorMessage } from "@/lib/api-client";
-import { CLIP_TEXT_MAX, editWindowMs, formatCountdown, joinClipText, splitClipText } from "@/lib/clip-text";
+import { CLIP_TEXT_MAX, clipTextLength, editWindowMs, formatCountdown, joinClipText, splitClipText } from "@/lib/clip-text";
 import { useNow } from "@/lib/use-now";
 
 export type ClipPatch = { title: string; description: string; heroTags: string[]; editedAt: string };
 
 /**
- * Edit a clip's text and hero tags within 15 minutes of publishing. Likes,
- * comments, views and the video itself are untouched. The database enforces
- * the window, so this countdown is only a convenience.
+ * Edit a post's text and hero tags. A video can be edited for 15 minutes after publishing (the database enforces the
+ * window, so the countdown is only a convenience). A photo post can be edited at any time and its caption may be empty;
+ * its photos, their order, likes, comments and date are never touched by this dialog.
  */
 export function EditClipDialog({
   open,
@@ -25,6 +26,7 @@ export function EditClipDialog({
   description,
   heroTags,
   editableUntil,
+  photo = false,
   onEdited,
 }: {
   open: boolean;
@@ -34,6 +36,7 @@ export function EditClipDialog({
   description: string;
   heroTags: string[];
   editableUntil: string | null;
+  photo?: boolean;
   onEdited: (patch: ClipPatch) => void;
 }) {
   const toast = useToast();
@@ -46,8 +49,13 @@ export function EditClipDialog({
   const [confirmDiscard, setConfirmDiscard] = useState(false);
   const now = useNow(editableUntil, open);
   const left = now === null ? null : editWindowMs(editableUntil, now);
-  const expired = left === 0;
+  const expired = !photo && left === 0;
   const split = splitClipText(text);
+  const textLength = clipTextLength(text);
+  const overLimit = textLength > CLIP_TEXT_MAX;
+  // A caption saved under the earlier, longer limit stays readable; saving it again means shortening it.
+  const wasLonger = clipTextLength(initialText) > CLIP_TEXT_MAX;
+  const needsTitle = !photo && !split.title;
   const dirty = text.trim() !== initialText.trim() || tags.join() !== heroTags.join();
 
   // Start from the latest saved text each time the dialog opens (state reset during render, not in an effect).
@@ -67,8 +75,12 @@ export function EditClipDialog({
   }
 
   async function save() {
-    if (!split.title) {
+    if (needsTitle) {
       setError("A clip needs a headline.");
+      return;
+    }
+    if (clipTextLength(text.trim()) > CLIP_TEXT_MAX) {
+      setError(`Keep the post under ${CLIP_TEXT_MAX} characters.`);
       return;
     }
     setPending(true);
@@ -84,7 +96,7 @@ export function EditClipDialog({
         return;
       }
       const body = (await response.json()) as { edited_at?: string | null };
-      toast("Clip updated");
+      toast(photo ? "Post updated" : "Clip updated");
       onEdited({
         title: split.title,
         description: split.description,
@@ -106,16 +118,18 @@ export function EditClipDialog({
           <div>
             <button type="button" onClick={requestClose} className="rounded-full px-3 py-2 text-[15px] hover:bg-hover">Cancel</button>
           </div>
-          <h2 id={labelId} className="text-base font-bold">Edit clip</h2>
+          <h2 id={labelId} className="text-base font-bold">{photo ? "Edit post" : "Edit clip"}</h2>
           <div />
         </header>
         <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-4 py-4">
           <p className={expired ? "text-sm text-danger" : "text-sm text-muted"} role={expired ? "alert" : undefined}>
-            {expired
-              ? "The 15-minute edit window has closed."
-              : left === null
-                ? "You can edit for 15 minutes after posting."
-                : `You can edit for 15 minutes after posting. Time left: ${formatCountdown(left)}.`}
+            {photo
+              ? "You can edit the caption at any time. The photos and their order cannot be changed."
+              : expired
+                ? "The 15-minute edit window has closed."
+                : left === null
+                  ? "You can edit for 15 minutes after posting."
+                  : `You can edit for 15 minutes after posting. Time left: ${formatCountdown(left)}.`}
           </p>
           <div>
             <label htmlFor={`${labelId}-text`} className="sr-only">Caption</label>
@@ -123,20 +137,22 @@ export function EditClipDialog({
               id={`${labelId}-text`}
               value={text}
               onChange={(event) => setText(event.target.value)}
-              maxLength={CLIP_TEXT_MAX}
               rows={3}
               disabled={expired}
+              aria-invalid={overLimit}
               className="block min-h-20 w-full resize-none bg-transparent text-[15px] leading-6 outline-none [field-sizing:content] placeholder:text-muted"
-              placeholder="First line is the headline"
+              placeholder={photo ? "Add a caption (optional)" : "First line is the headline"}
               autoFocus
             />
+            <CharCounter length={textLength} max={CLIP_TEXT_MAX} />
+            {wasLonger ? <p className="mt-1 text-xs text-muted">This caption is longer than the {CLIP_TEXT_MAX}-character limit. It stays as it is until you shorten it and save.</p> : null}
           </div>
           <HeroCombobox selected={tags} onChange={setTags} disabled={expired} />
           {error ? <p role="alert" className="rounded-xl bg-danger-soft px-3.5 py-3 text-sm text-danger">{error}</p> : null}
         </div>
         <footer className="flex shrink-0 items-center justify-between gap-3 border-t px-4 py-3">
           <p className="text-sm text-muted">Likes, comments and views stay the same.</p>
-          <Button onClick={() => void save()} loading={pending} disabled={!dirty || !split.title || expired}>Done</Button>
+          <Button onClick={() => void save()} loading={pending} disabled={!dirty || needsTitle || overLimit || expired}>Done</Button>
         </footer>
       </Modal>
       <Dialog
