@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { CLIP_TEXT_MAX } from "@/lib/clip-text";
+import { CLIP_TEXT_MAX, clipTextLength } from "@/lib/clip-text";
 import {
   COMMENT_IMAGE_MAX_BYTES,
   PHOTO_MAX_BYTES,
@@ -25,7 +25,11 @@ const photoFile = z
 /** What the browser declares before it uploads. The server checks every value again against the bytes it receives. */
 export const postInitiateSchema = z
   .object({
-    caption: z.string().max(CLIP_TEXT_MAX, "Keep the caption under 1000 characters.").default(""),
+    caption: z
+      .string()
+      .max(5_000, `Keep the caption under ${CLIP_TEXT_MAX} characters.`)
+      .refine((text) => clipTextLength(text.trim()) <= CLIP_TEXT_MAX, `Keep the caption under ${CLIP_TEXT_MAX} characters.`)
+      .default(""),
     heroTags: heroTags.default([]),
     visibility: clipVisibility.default("public"),
     files: z

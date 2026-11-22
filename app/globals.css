@@ -546,3 +546,43 @@
     }
   }
 }
+
+/* ------------------------------------------------------------------ */
+/* Comment threads: the connector from a comment's avatar to each reply */
+/* ------------------------------------------------------------------ */
+@layer components {
+  /*
+   * A reply list (`.thread-replies`) sits under its parent comment, indented to the parent's text column, with
+   * --thread-x set to the distance from a reply's left edge back to the middle of the parent's avatar. Each reply
+   * (`.thread-reply`) draws a rounded L from that line to its own avatar (::before). Every reply except the last also
+   * carries the line down to the next one (::after), so the line stops at the final reply and never runs past it.
+   * The parent's own avatar column draws the line from its avatar down to the first reply.
+   */
+  .thread-reply {
+    position: relative;
+    --thread-curve: 26px; /* top padding of a reply (12px) + half of its 28px avatar */
+  }
+
+  .thread-reply::before {
+    content: "";
+    position: absolute;
+    top: 0;
+    left: calc(var(--thread-x) * -1 - 1px);
+    width: calc(var(--thread-x) - 4px);
+    height: var(--thread-curve);
+    border-left: 2px solid var(--border);
+    border-bottom: 2px solid var(--border);
+    border-bottom-left-radius: 12px;
+    pointer-events: none;
+  }
+
+  .thread-reply:not(:last-child)::after {
+    content: "";
+    position: absolute;
+    top: calc(var(--thread-curve) - 12px);
+    bottom: 0;
+    left: calc(var(--thread-x) * -1 - 1px);
+    border-left: 2px solid var(--border);
+    pointer-events: none;
+  }
+}

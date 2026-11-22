@@ -22,11 +22,14 @@ export function ReportDialog({
   onClose,
   targetId,
   targetType,
+  noun,
 }: {
   open: boolean;
   onClose: () => void;
   targetId: string;
   targetType: "clip" | "comment";
+  /** What the person calls it in the title ("post" for a photo post); defaults to the target type. */
+  noun?: string;
 }) {
   const toast = useToast();
   const [pending, setPending] = useState(false);
@@ -60,7 +63,7 @@ export function ReportDialog({
   }
 
   return (
-    <Dialog open={open} onClose={onClose} title={`Report this ${targetType}`} description="Tell us what is wrong. Reports are reviewed by moderators.">
+    <Dialog open={open} onClose={onClose} title={`Report this ${noun ?? targetType}`} description="Tell us what is wrong. Reports are reviewed by moderators.">
       <form action={submit} className="space-y-4">
         <Field label="Reason">
           <select name="reason" defaultValue="spam" className={inputClass}>

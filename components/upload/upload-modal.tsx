@@ -6,11 +6,12 @@ import { useEffect, useId, useRef, useState } from "react";
 import { ActionMenu } from "@/components/ui/action-menu";
 import { Avatar } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
+import { CharCounter } from "@/components/ui/char-counter";
 import { Dialog } from "@/components/ui/dialog";
 import { Modal } from "@/components/ui/modal";
 import { useToast } from "@/components/ui/toast";
 import { HeroCombobox } from "@/components/upload/hero-combobox";
-import { CLIP_TEXT_MAX, splitClipText } from "@/lib/clip-text";
+import { CLIP_TEXT_MAX, clipTextLength, splitClipText } from "@/lib/clip-text";
 import { optimizeForStreaming } from "@/lib/mp4-faststart";
 import { CLIP_PUBLISHED_EVENT, OPEN_CLIP_COMPOSER_EVENT } from "@/lib/ui-events";
 import { cn } from "@/lib/utils";
@@ -99,7 +100,9 @@ export function UploadModal({
   const busy = phase === "uploading" || phase === "processing";
   const { title } = splitClipText(text);
   const dirty = Boolean(file || text.trim() || heroes.length);
-  const canPost = Boolean(file) && title.length > 0 && !busy;
+  const textLength = clipTextLength(text);
+  const overLimit = textLength > CLIP_TEXT_MAX;
+  const canPost = Boolean(file) && title.length > 0 && !overLimit && !busy;
 
   useEffect(() => {
     const onOpen = () => setOpen(true);
@@ -194,6 +197,10 @@ export function UploadModal({
     const split = splitClipText(text);
     if (!split.title) {
       setError("Write a caption for your clip.");
+      return;
+    }
+    if (clipTextLength(text.trim()) > CLIP_TEXT_MAX) {
+      setError(`Keep the post under ${CLIP_TEXT_MAX} characters.`);
       return;
     }
     lock.current = true;
@@ -327,15 +334,13 @@ export function UploadModal({
                   id={`${titleId}-text`}
                   value={text}
                   onChange={(event) => setText(event.target.value)}
-                  maxLength={CLIP_TEXT_MAX}
                   rows={2}
+                  aria-invalid={overLimit}
                   placeholder="What's your highlight? The first line is the headline."
                   className="mt-0.5 block min-h-14 w-full resize-none bg-transparent text-[15px] leading-6 outline-none [field-sizing:content] placeholder:text-muted"
                   autoFocus
                 />
-                {text.length > CLIP_TEXT_MAX - 150 ? (
-                  <p className="text-xs tabular-nums text-muted" aria-live="polite">{text.length}/{CLIP_TEXT_MAX}</p>
-                ) : null}
+                <CharCounter length={textLength} max={CLIP_TEXT_MAX} />
               </div>
 
               {file && preview ? (
@@ -420,7 +425,7 @@ export function UploadModal({
           ) : null}
           <div className="flex items-center justify-between gap-3">
             <p className="text-sm text-muted">
-              {!file ? "Add a clip to post" : !title ? "Add a caption to post" : visibilityMeta[visibility].menu}
+              {!file ? "Add a clip to post" : !title ? "Add a caption to post" : overLimit ? `Shorten the post by ${textLength - CLIP_TEXT_MAX} characters` : visibilityMeta[visibility].menu}
             </p>
             <div className="flex items-center gap-2">
               {phase === "uploading" ? (

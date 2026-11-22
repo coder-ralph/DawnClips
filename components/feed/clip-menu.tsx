@@ -52,7 +52,7 @@ export type MenuClip = {
 
 /**
  * The "⋯" menu on a clip. Everyone: copy link, embed code, save. Creators also
- * get Insights, Edit (15 minutes), Pin to profile, moments, comment settings
+ * get Insights, Edit (15 minutes for a video, any time for a photo post), Pin to profile, moments, comment settings
  * and delete. Other viewers get mute, restrict, unfollow (when they follow the author), report and block. What the
  * author is to the viewer (followed, muted, restricted, blocked) comes from the shared relationship store, so the menu
  * never offers an action that contradicts the current state and every card by the same author agrees.
@@ -162,6 +162,10 @@ export function ClipMenu({
       },
     );
   }
+  if (isSignedIn && isOwn && photo) {
+    // A photo post's caption can be edited at any time; its photos cannot be changed here.
+    items.push({ label: "Edit post", icon: Pencil, onSelect: () => setDialog("edit") });
+  }
   items.push({ label: "Copy link", icon: Link2, separatorBefore: items.length > 0, onSelect: () => void copyLink() });
   if (isPublic && !photo) items.push({ label: "Get embed code", icon: Code2, onSelect: () => setDialog("embed") });
   if (isSignedIn) {
@@ -209,7 +213,7 @@ export function ClipMenu({
       >
         <MoreHorizontal aria-hidden="true" className="h-5 w-5" />
       </ActionMenu>
-      {dialog === "report" ? <ReportDialog open onClose={close} targetId={clipId} targetType="clip" /> : null}
+      {dialog === "report" ? <ReportDialog open onClose={close} targetId={clipId} targetType="clip" noun={photo ? "post" : "clip"} /> : null}
       {dialog === "comments" ? <CommentSettingsDialog open onClose={close} clipId={clipId} initialMode={commentsMode} /> : null}
       {dialog === "delete" ? (
         <DeleteClipDialog open onClose={close} clipId={clipId} photo={photo} onDeleted={onDeleted ?? (() => router.replace("/"))} />
@@ -225,6 +229,7 @@ export function ClipMenu({
           description={clip.description}
           heroTags={clip.heroTags}
           editableUntil={clip.editableUntil ?? null}
+          photo={photo}
           onEdited={(patch) => {
             if (onEdited) onEdited(patch);
             else router.refresh();

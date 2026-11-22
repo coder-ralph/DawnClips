@@ -21,6 +21,7 @@ import { cn } from "@/lib/utils";
 import { formatCount } from "@/lib/video";
 import type { ClipDetail, ClipMoment } from "@/types/clips";
 import { clipPath } from "@/lib/routes";
+import { LinkedText } from "@/components/ui/linked-text";
 
 const roundButton =
   "flex h-10 w-10 items-center justify-center rounded-full bg-black/60 text-white backdrop-blur-sm transition duration-150 hover:bg-neutral-700/85 motion-safe:active:scale-95 focus-visible:outline-white";
@@ -203,14 +204,14 @@ export function ClipViewer({
               <Pin aria-hidden="true" className="h-3 w-3" /> Pinned to the profile
             </p>
           ) : null}
-          <h1 className={text.title ? "mt-3 text-[17px] font-bold leading-6" : "sr-only"}>{text.title || "Photo post"}</h1>
+          <h1 className={text.title ? "mt-3 break-words text-[17px] font-bold leading-6" : "sr-only"}>{text.title ? <LinkedText text={text.title} /> : "Photo post"}</h1>
           {clip.visibility !== "public" ? (
             <p className="mt-2 inline-flex items-center gap-1.5 rounded-full bg-card px-2.5 py-1 text-xs font-medium capitalize text-muted">
               <Lock aria-hidden="true" className="h-3 w-3" />
               {clip.visibility === "unlisted" ? "Unlisted · only people with the link" : "Private · only you"}
             </p>
           ) : null}
-          {text.description ? <p className="mt-1.5 whitespace-pre-wrap break-words text-[15px] leading-6">{text.description}</p> : null}
+          {text.description ? <p className="mt-1.5 whitespace-pre-wrap break-words text-[15px] leading-6"><LinkedText text={text.description} /></p> : null}
           <HeroChips tags={text.heroTags} />
 
           {photo ? null : <MomentsPanel clipId={clip.id} initial={moments} isOwn={clip.isOwn} controller={controller} />}

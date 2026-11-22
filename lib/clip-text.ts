@@ -1,5 +1,20 @@
 export const TITLE_MAX = 120;
-export const CLIP_TEXT_MAX = 1000;
+/** The most a post's text (caption plus details, line breaks included) can be. Longer text that was saved earlier stays readable. */
+export const CLIP_TEXT_MAX = 500;
+
+/**
+ * Length of a post's text as it is limited: every character counts (spaces, punctuation, line breaks), an emoji counts
+ * once, and a Windows line break counts as one. It matches Postgres's char_length, so the browser, the server and the
+ * database agree.
+ */
+export function clipTextLength(text: string) {
+  return Array.from(text.replace(/\r\n/g, "\n")).length;
+}
+
+/** The same length for a title and description stored apart (the first line, a line break, then the rest). */
+export function clipFieldsLength(title: string, description: string) {
+  return clipTextLength(description ? `${title}\n${description}` : title);
+}
 
 /**
  * The composer has a single text box, but clips store a title and a

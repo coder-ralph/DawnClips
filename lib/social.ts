@@ -5,6 +5,9 @@ import { createServerSupabaseClient } from "@/lib/supabase/server";
 export function socialError(error: { message?: string } | null) {
   const message = error?.message ?? "";
   if (message.includes("self follow")) return { status: 409, error: "You cannot follow yourself." };
+  if (message.includes("self report")) return { status: 409, error: "You cannot report your own post, comment or profile." };
+  if (message.includes("report target")) return { status: 404, error: "That is no longer available to report." };
+  if (message.includes("invalid report")) return { status: 400, error: "Check the report details and try again." };
   if (message.includes("self action")) return { status: 409, error: "You cannot do that to yourself." };
   if (message.includes("invalid control") || message.includes("invalid kind")) return { status: 400, error: "Invalid request." };
   if (message.includes("invalid media")) return { status: 400, error: "That image could not be attached. Add it again." };

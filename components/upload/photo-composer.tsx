@@ -6,11 +6,12 @@ import { useEffect, useId, useRef, useState } from "react";
 import { ActionMenu } from "@/components/ui/action-menu";
 import { Avatar } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
+import { CharCounter } from "@/components/ui/char-counter";
 import { Dialog } from "@/components/ui/dialog";
 import { Modal } from "@/components/ui/modal";
 import { useToast } from "@/components/ui/toast";
 import { HeroCombobox } from "@/components/upload/hero-combobox";
-import { CLIP_TEXT_MAX } from "@/lib/clip-text";
+import { CLIP_TEXT_MAX, clipTextLength } from "@/lib/clip-text";
 import { photoPrepare, prepareImage } from "@/lib/image-prepare";
 import { PHOTO_POST_MAX_IMAGES, PHOTO_POST_MAX_TOTAL_BYTES } from "@/lib/media";
 import { CLIP_PUBLISHED_EVENT, OPEN_PHOTO_COMPOSER_EVENT } from "@/lib/ui-events";
@@ -80,7 +81,9 @@ export function PhotoComposer({
   const working = busy || phase === "preparing";
   const dirty = items.length > 0 || Boolean(text.trim()) || heroes.length > 0;
   const totalBytes = items.reduce((sum, item) => sum + item.file.size, 0);
-  const canPost = items.length > 0 && !working && configured;
+  const textLength = clipTextLength(text);
+  const overLimit = textLength > CLIP_TEXT_MAX;
+  const canPost = items.length > 0 && !working && configured && !overLimit;
   const overall = totalBytes > 0 ? items.reduce((sum, item) => sum + item.file.size * (item.state === "done" ? 1 : item.progress), 0) / totalBytes : 0;
   const pct = Math.round(overall * 100);
 
@@ -228,6 +231,10 @@ export function PhotoComposer({
 
   async function post() {
     if (lock.current || items.length === 0) return;
+    if (clipTextLength(text.trim()) > CLIP_TEXT_MAX) {
+      setError(`Keep the caption under ${CLIP_TEXT_MAX} characters.`);
+      return;
+    }
     lock.current = true;
     aborted.current = false;
     setError("");
@@ -368,15 +375,13 @@ export function PhotoComposer({
                   id={`${titleId}-text`}
                   value={text}
                   onChange={(event) => setText(event.target.value)}
-                  maxLength={CLIP_TEXT_MAX}
                   rows={2}
+                  aria-invalid={overLimit}
                   placeholder="Add a caption (optional)"
                   className="mt-0.5 block min-h-14 w-full resize-none bg-transparent text-[15px] leading-6 outline-none [field-sizing:content] placeholder:text-muted"
                   autoFocus
                 />
-                {text.length > CLIP_TEXT_MAX - 150 ? (
-                  <p className="text-xs tabular-nums text-muted" aria-live="polite">{text.length}/{CLIP_TEXT_MAX}</p>
-                ) : null}
+                <CharCounter length={textLength} max={CLIP_TEXT_MAX} />
               </div>
 
               {items.length > 0 ? (
@@ -527,7 +532,7 @@ export function PhotoComposer({
             </div>
           ) : null}
           <div className="flex items-center justify-between gap-3">
-            <p className="text-sm text-muted">{items.length === 0 ? "Add photos to post" : visibilityMeta[visibility].menu}</p>
+            <p className="text-sm text-muted">{items.length === 0 ? "Add photos to post" : overLimit ? `Shorten the caption by ${textLength - CLIP_TEXT_MAX} characters` : visibilityMeta[visibility].menu}</p>
             <div className="flex items-center gap-2">
               {phase === "uploading" ? (
                 <Button variant="ghost" onClick={() => void stopUpload()}>Stop</Button>

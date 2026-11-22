@@ -1,5 +1,6 @@
 import { auth } from "@clerk/nextjs/server";
 import { ensureCurrentProfile } from "@/lib/profile";
+import { callSocial } from "@/lib/social";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
 import { plainText } from "@/lib/text";
 import { reportSchema } from "@/lib/validations/clip";
@@ -26,13 +27,14 @@ export async function POST(request: Request) {
     return Response.json({ error: "Too many reports. Try again later." }, { status: 429 });
   }
 
-  const inserted = await supabase.from("reports").insert({
-    reporter_id: profile.profile.id,
-    target_type: parsed.data.targetType,
-    target_id: parsed.data.targetId,
-    reason: parsed.data.reason,
-    description: plainText(parsed.data.description),
+  // The database function files the report: it refuses a report of your own post, comment or profile, a target that does
+  // not exist or that you cannot see, and a second open report of the same target by the same person.
+  const filed = await callSocial<{ ok: boolean; duplicate: boolean }>("report_content", {
+    target_kind: parsed.data.targetType,
+    target: parsed.data.targetId,
+    report_reason: parsed.data.reason,
+    report_details: plainText(parsed.data.description),
   });
-  if (inserted.error) return Response.json({ error: "Could not submit the report." }, { status: 500 });
+  if (!filed.ok) return Response.json({ error: filed.error }, { status: filed.status });
   return Response.json({ ok: true });
 }
