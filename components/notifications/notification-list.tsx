@@ -6,10 +6,10 @@ import { useState } from "react";
 import { Avatar } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
+import { RelativeTime } from "@/components/ui/relative-time";
 import { PageHeader } from "@/components/ui/page-container";
 import { useToast } from "@/components/ui/toast";
 import { cn } from "@/lib/utils";
-import { formatRelativeTime } from "@/lib/video";
 import { clipPath } from "@/lib/routes";
 
 type Notice = {
@@ -117,7 +117,7 @@ export function NotificationList({ initial }: { initial: Notice[] }) {
                   <span className="min-w-0 text-[15px] leading-5">
                     <span className="font-semibold">{name}</span> {noticeLabel(item)}
                     <span className="block text-xs text-muted">
-                      <time dateTime={item.created_at} suppressHydrationWarning>{formatRelativeTime(item.created_at)}</time>
+                      <RelativeTime value={item.created_at} />
                     </span>
                   </span>
                 </Link>

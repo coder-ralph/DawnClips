@@ -99,3 +99,18 @@ export function formatRelativeTime(value: string) {
   if (days < 7) return `${days}d ago`;
   return new Intl.DateTimeFormat("en", { month: "short", day: "numeric" }).format(new Date(value));
 }
+
+/** Full local date and time, e.g. "Saturday, Nov 14, 2026 · 10:32 PM". */
+export function formatAbsoluteTime(value: string) {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return "";
+  const weekday = new Intl.DateTimeFormat("en-US", { weekday: "long" }).format(date);
+  const month = new Intl.DateTimeFormat("en-US", { month: "short" }).format(date);
+  const day = date.getDate();
+  const year = date.getFullYear();
+  const hours24 = date.getHours();
+  const minutes = date.getMinutes().toString().padStart(2, "0");
+  const period = hours24 >= 12 ? "PM" : "AM";
+  const hours = hours24 % 12 || 12;
+  return `${weekday}, ${month} ${day}, ${year} · ${hours}:${minutes} ${period}`;
+}
