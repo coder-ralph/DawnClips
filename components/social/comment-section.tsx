@@ -12,6 +12,7 @@ import { Button, buttonClasses } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { inputClass } from "@/components/ui/field";
 import { ImageLightbox } from "@/components/ui/image-lightbox";
+import { RelativeTime } from "@/components/ui/relative-time";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useToast } from "@/components/ui/toast";
 import { commentLikeLabel } from "@/lib/a11y-labels";
@@ -21,7 +22,7 @@ import { commentImagePrepare, prepareImage, type PreparedImage } from "@/lib/ima
 import { isRetryableCommentFailure } from "@/lib/media";
 import { removeSubtree, restoreComments, subtreeIds, visibleComments } from "@/lib/comment-tree";
 import { cn } from "@/lib/utils";
-import { formatCount, formatRelativeTime } from "@/lib/video";
+import { formatCount } from "@/lib/video";
 
 type Comment = {
   id: string;
@@ -393,7 +394,7 @@ export function CommentSection({
           <div className="min-w-0 flex-1">
             <p className="text-sm leading-5">
               <ProfileHoverLink username={comment.username} href={`/profile/${comment.username}`} className="font-semibold hover:underline">{comment.display_name}</ProfileHoverLink>
-              <span className="text-muted"> · <time dateTime={comment.created_at} suppressHydrationWarning>{formatRelativeTime(comment.created_at)}</time></span>
+              <span className="text-muted"> · <RelativeTime value={comment.created_at} /></span>
             </p>
             {editing === comment.id ? (
               <form action={() => void saveEdit(comment.id)} className="mt-2 space-y-2">

@@ -13,11 +13,12 @@ import { FollowButton } from "@/components/social/follow-button";
 import { ProfileHoverLink } from "@/components/social/profile-hover-card";
 import { LikeButton } from "@/components/social/like-button";
 import { Avatar } from "@/components/ui/avatar";
+import { RelativeTime } from "@/components/ui/relative-time";
 import { ShareButton } from "@/components/ui/share-button";
 import { VideoPlayer, pauseAllPlayers, type PlayerController } from "@/components/video/video-player";
 import type { Playback } from "@/lib/playback-cache";
 import { cn } from "@/lib/utils";
-import { formatCount, formatRelativeTime } from "@/lib/video";
+import { formatCount } from "@/lib/video";
 import type { ClipDetail, ClipMoment } from "@/types/clips";
 import { clipPath } from "@/lib/routes";
 
@@ -165,7 +166,7 @@ export function ClipViewer({
             <div className="min-w-0 flex-1">
               <ProfileHoverLink username={clip.username} href={`/profile/${clip.username}`} className="block truncate font-semibold hover:underline">{clip.displayName}</ProfileHoverLink>
               <p className="truncate text-sm text-muted">
-                @{clip.username} · <time dateTime={clip.createdAt} suppressHydrationWarning>{formatRelativeTime(clip.createdAt)}</time>
+                @{clip.username} · <RelativeTime value={clip.createdAt} />
                 {text.editedAt ? " · Edited" : ""}
               </p>
             </div>

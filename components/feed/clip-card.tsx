@@ -11,12 +11,13 @@ import { BookmarkButton } from "@/components/social/bookmark-button";
 import { LikeButton } from "@/components/social/like-button";
 import { Avatar } from "@/components/ui/avatar";
 import { ProfileHoverLink } from "@/components/social/profile-hover-card";
+import { RelativeTime } from "@/components/ui/relative-time";
 import { ShareButton } from "@/components/ui/share-button";
 import { VideoPlayer, type PlayerController } from "@/components/video/video-player";
 import { carouselRatio } from "@/lib/carousel";
 import { tagLabel } from "@/lib/heroes";
 import { getCachedPlayback, warmVideo } from "@/lib/playback-cache";
-import { formatCount, formatRelativeTime } from "@/lib/video";
+import { formatCount } from "@/lib/video";
 import type { FeedClip } from "@/types/clips";
 import { clipPath } from "@/lib/routes";
 import { seedViewer } from "@/lib/viewer-seed";
@@ -178,7 +179,7 @@ export function ClipCard({
             <p className="min-w-0 truncate text-[15px] leading-5">
               <ProfileHoverLink username={clip.username} href={profileHref} className="font-semibold hover:underline">{clip.displayName}</ProfileHoverLink>
               <span className="text-muted">
-                {" "}@{clip.username} · <time dateTime={clip.createdAt} suppressHydrationWarning>{formatRelativeTime(clip.createdAt)}</time>
+                {" "}@{clip.username} · <RelativeTime value={clip.createdAt} />
                 {text.editedAt ? " · Edited" : ""}
               </span>
             </p>

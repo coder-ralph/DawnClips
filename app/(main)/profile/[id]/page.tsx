@@ -13,6 +13,7 @@ import { ProfileView } from "@/components/profile/profile-view";
 import { buttonClasses } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
 import { PageContainer } from "@/components/ui/page-container";
+import { RelativeTime } from "@/components/ui/relative-time";
 import { OpenUploadButton } from "@/components/upload/open-upload-button";
 import { siteConfig } from "@/config/site";
 import { listProfileFeed } from "@/lib/clips";
@@ -21,7 +22,6 @@ import { fetchProfilePeople } from "@/lib/people";
 import { getPublicProfile } from "@/lib/profile";
 import { parseRelationship } from "@/lib/relationships";
 import { callSocial } from "@/lib/social";
-import { formatRelativeTime } from "@/lib/video";
 import { clipPath } from "@/lib/routes";
 
 type ActivityRow = {
@@ -151,7 +151,7 @@ async function ProfileContent({
               <li key={row.id}>
                 <Link href={clipPath({ id: row.clip_id ?? "", kind: row.kind }, "#comments")} className="block px-4 py-3 transition-colors hover:bg-hover md:px-5">
                   <span className="block truncate text-xs text-muted">
-                    On {row.title || "a photo post"} · {row.created_at ? <time dateTime={row.created_at} suppressHydrationWarning>{formatRelativeTime(row.created_at)}</time> : null}
+                    On {row.title || "a photo post"} · {row.created_at ? <RelativeTime value={row.created_at} /> : null}
                   </span>
                   <span className="mt-1 block whitespace-pre-wrap break-words text-[15px] leading-6">{row.content || "Photo"}</span>
                 </Link>

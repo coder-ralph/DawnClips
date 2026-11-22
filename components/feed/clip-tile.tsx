@@ -1,7 +1,8 @@
 import { Eye, Images, Lock } from "lucide-react";
 import { ClipThumb } from "@/components/feed/clip-thumb";
 import { Avatar } from "@/components/ui/avatar";
-import { formatCount, formatRelativeTime } from "@/lib/video";
+import { RelativeTime } from "@/components/ui/relative-time";
+import { formatCount } from "@/lib/video";
 import { clipPath } from "@/lib/routes";
 import { SeededLink } from "@/components/feed/seeded-link";
 
@@ -67,7 +68,7 @@ export function ClipTile({ clip }: { clip: ClipSummary }) {
           <span className="truncate">
             {clip.username ? `@${clip.username}` : null}
             {clip.username && clip.createdAt ? " · " : null}
-            {clip.createdAt ? <time dateTime={clip.createdAt} suppressHydrationWarning>{formatRelativeTime(clip.createdAt)}</time> : null}
+            {clip.createdAt ? <RelativeTime value={clip.createdAt} /> : null}
           </span>
         </p>
       ) : null}
@@ -105,7 +106,7 @@ export function ClipRow({ clip, replace = false }: { clip: ClipSummary; replace?
         </p>
         {clip.createdAt ? (
           <p className="mt-0.5 text-xs text-muted">
-            <time dateTime={clip.createdAt} suppressHydrationWarning>{formatRelativeTime(clip.createdAt)}</time>
+            <RelativeTime value={clip.createdAt} />
           </p>
         ) : null}
       </div>
