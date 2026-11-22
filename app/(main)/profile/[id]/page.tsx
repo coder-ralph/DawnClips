@@ -22,10 +22,12 @@ import { getPublicProfile } from "@/lib/profile";
 import { parseRelationship } from "@/lib/relationships";
 import { callSocial } from "@/lib/social";
 import { formatRelativeTime } from "@/lib/video";
+import { clipPath } from "@/lib/routes";
 
 type ActivityRow = {
   id?: string;
   clip_id?: string;
+  kind?: string;
   title?: string;
   content?: string;
   username?: string;
@@ -147,7 +149,7 @@ async function ProfileContent({
           <ul className="divide-y">
             {rows.map((row) => (
               <li key={row.id}>
-                <Link href={`/clip/${row.clip_id}#comments`} className="block px-4 py-3 transition-colors hover:bg-hover md:px-5">
+                <Link href={clipPath({ id: row.clip_id ?? "", kind: row.kind }, "#comments")} className="block px-4 py-3 transition-colors hover:bg-hover md:px-5">
                   <span className="block truncate text-xs text-muted">
                     On {row.title || "a photo post"} · {row.created_at ? <time dateTime={row.created_at} suppressHydrationWarning>{formatRelativeTime(row.created_at)}</time> : null}
                   </span>

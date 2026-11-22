@@ -1,7 +1,7 @@
 "use client";
 
 import { ChevronLeft, ChevronRight, ImageOff } from "lucide-react";
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { carouselRatio } from "@/lib/carousel";
 import { cn } from "@/lib/utils";
 import type { PostImage } from "@/types/clips";
@@ -32,25 +32,96 @@ export function PhotoCarousel({
   onIndexChange?: (index: number) => void;
 }) {
   const scroller = useRef<HTMLDivElement>(null);
+  // The image a button or key press is scrolling towards, so a second press while the first is still animating
+  // continues from there instead of from the image that was showing when the first one started.
+  const target = useRef<number | null>(null);
   const [index, setIndex] = useState(0);
   const [failed, setFailed] = useState<Record<string, boolean>>({});
   const count = images.length;
+  const latest = useRef({ index: 0, onIndexChange });
+  useEffect(() => {
+    latest.current = { index, onIndexChange };
+  });
+
+  // The scroller is the source of truth for which image is showing; `index` only mirrors it for the counter, the dots
+  // and the arrows. Reading the position back from the DOM (instead of trusting the number) keeps the two together
+  // when something moves the scroller without a scroll event: the viewer being hidden and shown again, a resize.
+  const positionFromScroller = useCallback(() => {
+    const node = scroller.current;
+    if (!node || node.clientWidth === 0) return null;
+    const last = Math.max(0, node.children.length - 1);
+    return Math.max(0, Math.min(last, Math.round(node.scrollLeft / node.clientWidth)));
+  }, []);
+
+  const syncIndex = useCallback(() => {
+    const next = positionFromScroller();
+    if (next === null || next === latest.current.index) return;
+    latest.current.index = next;
+    setIndex(next);
+    latest.current.onIndexChange?.(next);
+  }, [positionFromScroller]);
 
   const goTo = useCallback((next: number) => {
     const node = scroller.current;
     if (!node) return;
     const clamped = Math.max(0, Math.min(count - 1, next));
-    node.scrollTo({ left: clamped * node.clientWidth, behavior: "smooth" });
-  }, [count]);
+    const left = clamped * node.clientWidth;
+    target.current = clamped;
+    if (Math.abs(node.scrollLeft - left) < 1) {
+      // Already there: no scroll event will follow, so the counter is brought in line here.
+      target.current = null;
+      syncIndex();
+      return;
+    }
+    node.scrollTo({ left, behavior: "smooth" });
+  }, [count, syncIndex]);
+
+  const step = useCallback((delta: number) => goTo((target.current ?? positionFromScroller() ?? latest.current.index) + delta), [goTo, positionFromScroller]);
+
+  // A carousel that (re)appears starts at its first image, and the layout is watched for as long as it is on screen.
+  // The router keeps a closed viewer alive (hidden) so going back is instant; its state survives, but the browser
+  // resets the scroller, which is how the counter used to say "2/2" over the first image with a dead Previous button.
+  // Effects run again when the viewer is shown, so this also runs for every reopen.
+  useEffect(() => {
+    const node = scroller.current;
+    if (!node) return;
+    node.scrollLeft = 0;
+    target.current = null;
+    let width = 0;
+    const observer = new ResizeObserver(() => {
+      const next = node.clientWidth;
+      if (width > 0 && next > 0 && next !== width) {
+        // The frame was resized (details panel hidden or shown, window resized, phone turned): stay on the same image.
+        node.scrollTo({ left: latest.current.index * next, behavior: "instant" });
+      }
+      width = next;
+      syncIndex();
+    });
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [syncIndex]);
+
+  // In the post viewer the arrow keys work as soon as it opens (focus starts on the close button, not the carousel),
+  // unless the person is typing, or a menu or dialog is open on top.
+  useEffect(() => {
+    if (variant !== "fill" || count < 2) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+      if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+      const el = event.target instanceof HTMLElement ? event.target : null;
+      if (el?.closest("input, textarea, select, [contenteditable=''], [contenteditable='true'], [role='menu'], [role='slider']")) return;
+      if (document.querySelector('[role="menu"], dialog[open]')) return;
+      event.preventDefault();
+      step(event.key === "ArrowRight" ? 1 : -1);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [variant, count, step]);
 
   function onScroll() {
-    const node = scroller.current;
-    if (!node || node.clientWidth === 0) return;
-    const next = Math.round(node.scrollLeft / node.clientWidth);
-    if (next !== index && next >= 0 && next < count) {
-      setIndex(next);
-      onIndexChange?.(next);
-    }
+    const position = positionFromScroller();
+    if (position === target.current) target.current = null;
+    syncIndex();
   }
 
   const current = images[Math.min(index, count - 1)];
@@ -65,10 +136,10 @@ export function PhotoCarousel({
       onKeyDown={(event) => {
         if (event.key === "ArrowLeft") {
           event.preventDefault();
-          goTo(index - 1);
+          step(-1);
         } else if (event.key === "ArrowRight") {
           event.preventDefault();
-          goTo(index + 1);
+          step(1);
         }
       }}
       className={cn(
@@ -81,6 +152,9 @@ export function PhotoCarousel({
       <div
         ref={scroller}
         onScroll={onScroll}
+        // A swipe or a wheel turn takes over from any button or key animation that is still running.
+        onPointerDown={() => { target.current = null; }}
+        onWheel={() => { target.current = null; }}
         className="no-scrollbar flex h-full w-full snap-x snap-mandatory overflow-x-auto overscroll-x-contain"
         data-testid="carousel-track"
       >
@@ -123,7 +197,12 @@ export function PhotoCarousel({
       {count > 1 ? (
         <>
           <p
-            className="pointer-events-none absolute right-2.5 top-2.5 rounded-full bg-black/65 px-2.5 py-1 text-xs font-medium tabular-nums text-white"
+            className={cn(
+              "pointer-events-none absolute right-2.5 top-2.5 rounded-full bg-black/65 px-2.5 py-1 text-xs font-medium tabular-nums text-white",
+              // In the post viewer the hide/show-details button sits in the top right corner at these sizes; the counter moves
+              // left of it so the position (1/2, 2/2) stays visible.
+              variant === "fill" && "landscape-short:right-16 landscape-short:top-5 lg:right-16 lg:top-5",
+            )}
             aria-live="polite"
             data-testid="carousel-counter"
           >
@@ -132,7 +211,7 @@ export function PhotoCarousel({
           {index > 0 ? (
             <button
               type="button"
-              onClick={() => goTo(index - 1)}
+              onClick={() => step(-1)}
               aria-label="Previous photo"
               className="absolute left-2 top-1/2 flex h-9 w-9 -translate-y-1/2 items-center justify-center rounded-full bg-black/60 text-white transition-opacity hover:bg-black/80 focus-visible:opacity-100 sm:opacity-0 sm:group-hover/carousel:opacity-100"
             >
@@ -142,7 +221,7 @@ export function PhotoCarousel({
           {index < count - 1 ? (
             <button
               type="button"
-              onClick={() => goTo(index + 1)}
+              onClick={() => step(1)}
               aria-label="Next photo"
               className="absolute right-2 top-1/2 flex h-9 w-9 -translate-y-1/2 items-center justify-center rounded-full bg-black/60 text-white transition-opacity hover:bg-black/80 focus-visible:opacity-100 sm:opacity-0 sm:group-hover/carousel:opacity-100"
             >

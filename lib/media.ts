@@ -119,3 +119,13 @@ export function dimensionsInRange(width: number, height: number) {
     width * height <= IMAGE_MAX_PIXELS
   );
 }
+
+/**
+ * Whether a failed "post this comment with its photo" response can simply be tried again with the same photo: the
+ * server was busy or unreachable (5xx), rate limited (429) or the upload had not finished yet (409). Any other failure
+ * means the photo itself was rejected. The server deletes the photo only in that second case and the browser drops it
+ * only in that case, so the two sides always agree on whether "Send" can be pressed again.
+ */
+export function isRetryableCommentFailure(status: number) {
+  return status >= 500 || status === 429 || status === 409;
+}

@@ -237,5 +237,6 @@ test("phase 15 changes no existing table except additive columns and the two rel
   assert.match(sql, /revoke all on public\.comment_media from anon, authenticated/);
   assert.match(sql, /create index if not exists/);
   const schema = read("supabase/schema.sql");
-  assert.ok(schema.trimEnd().endsWith(sql.trimEnd()));
+  // Phase 15 is part of schema.sql (phase 16 now ends it; photo-posts-db.test.ts checks that).
+  assert.ok(schema.includes(sql.trimEnd()));
 });

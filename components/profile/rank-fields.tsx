@@ -3,6 +3,7 @@
 import { useId, useState } from "react";
 import { RankBadge } from "@/components/profile/rank-badge";
 import { inputClass } from "@/components/ui/field";
+import { SelectMenu } from "@/components/ui/select-menu";
 import { isRank, maxRankStars, rankInfo, ranks, starRangeText, starsError } from "@/lib/mlbb-profile";
 
 /**
@@ -12,6 +13,7 @@ import { isRank, maxRankStars, rankInfo, ranks, starRangeText, starsError } from
  */
 export function HighestRankFields({ defaultRank, defaultStars }: { defaultRank: string | null; defaultStars: number | null }) {
   const rankId = useId();
+  const rankLabelId = useId();
   const starsId = useId();
   const hintId = useId();
   const [rank, setRank] = useState(isRank(defaultRank) ? defaultRank : "");
@@ -24,16 +26,18 @@ export function HighestRankFields({ defaultRank, defaultStars }: { defaultRank: 
   return (
     <div>
       <div className="mb-1.5 flex min-h-6 items-center justify-between gap-3">
-        <label htmlFor={rankId} className="text-sm font-medium">Highest rank <span className="font-normal text-muted">(optional)</span></label>
+        <label id={rankLabelId} htmlFor={rankId} className="text-sm font-medium">Highest rank <span className="font-normal text-muted">(optional)</span></label>
         {info ? <RankBadge rank={info.value} /> : null}
       </div>
       <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_9.5rem]">
-        <select id={rankId} name="highestRank" value={rank} onChange={(event) => setRank(event.target.value)} className={inputClass}>
-          <option value="">Not set</option>
-          {ranks.map((item) => (
-            <option key={item.value} value={item.value}>{item.label}</option>
-          ))}
-        </select>
+        <SelectMenu
+          id={rankId}
+          labelledBy={rankLabelId}
+          name="highestRank"
+          defaultValue={rank}
+          onChange={setRank}
+          options={[{ value: "", label: "Not set" }, ...ranks.map((item) => ({ value: item.value, label: item.label }))]}
+        />
         <div>
           <label htmlFor={starsId} className="sr-only">Stars</label>
           <input

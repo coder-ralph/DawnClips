@@ -10,17 +10,27 @@ import { PageHeader } from "@/components/ui/page-container";
 import { useToast } from "@/components/ui/toast";
 import { cn } from "@/lib/utils";
 import { formatRelativeTime } from "@/lib/video";
+import { clipPath } from "@/lib/routes";
 
 type Notice = {
   id: string;
   type: "like" | "comment" | "reply" | "follow";
   reference_id: string | null;
+  /** For like, comment and reply: whether the clip is a video or a photo post. */
+  clip_kind?: "video" | "photo" | null;
   is_read: boolean;
   created_at: string;
   username: string | null;
   display_name: string | null;
   avatar_url?: string | null;
 };
+
+function noticeLabel(item: Notice) {
+  const subject = item.clip_kind === "photo" ? "photo post" : "clip";
+  if (item.type === "like") return `liked your ${subject}`;
+  if (item.type === "comment") return `commented on your ${subject}`;
+  return labels[item.type];
+}
 
 const labels: Record<Notice["type"], string> = {
   like: "liked your clip",
@@ -39,7 +49,8 @@ const icons: Record<Notice["type"], { icon: LucideIcon; className: string }> = {
 function noticeHref(item: Notice) {
   if (item.type === "follow") return item.username ? `/profile/${item.username}` : "/notifications";
   if (!item.reference_id) return "/notifications";
-  return item.type === "like" ? `/clip/${item.reference_id}` : `/clip/${item.reference_id}#comments`;
+  const target = { id: item.reference_id, kind: item.clip_kind };
+  return item.type === "like" ? clipPath(target) : clipPath(target, "#comments");
 }
 
 export function NotificationList({ initial }: { initial: Notice[] }) {
@@ -104,7 +115,7 @@ export function NotificationList({ initial }: { initial: Notice[] }) {
                     </span>
                   </span>
                   <span className="min-w-0 text-[15px] leading-5">
-                    <span className="font-semibold">{name}</span> {labels[item.type]}
+                    <span className="font-semibold">{name}</span> {noticeLabel(item)}
                     <span className="block text-xs text-muted">
                       <time dateTime={item.created_at} suppressHydrationWarning>{formatRelativeTime(item.created_at)}</time>
                     </span>

@@ -15,6 +15,7 @@ import { photoPrepare, prepareImage } from "@/lib/image-prepare";
 import { PHOTO_POST_MAX_IMAGES, PHOTO_POST_MAX_TOTAL_BYTES } from "@/lib/media";
 import { CLIP_PUBLISHED_EVENT, OPEN_PHOTO_COMPOSER_EVENT } from "@/lib/ui-events";
 import { cn } from "@/lib/utils";
+import { clipPath } from "@/lib/routes";
 
 type Phase = "idle" | "preparing" | "uploading" | "verifying" | "failed";
 type Visibility = "public" | "unlisted" | "private";
@@ -285,7 +286,7 @@ export function PhotoComposer({
       const done = (await completed.json().catch(() => ({}))) as { error?: string };
       if (!completed.ok) throw new Error(done.error ?? "Could not publish the post.");
 
-      toast("Your photos are live.", "default", { label: "View", href: `/clip/${body.postId}` });
+      toast("Your photos are live.", "default", { label: "View", href: clipPath({ id: body.postId, kind: "photo" }) });
       reset();
       setOpen(false);
       window.dispatchEvent(new Event(CLIP_PUBLISHED_EVENT));

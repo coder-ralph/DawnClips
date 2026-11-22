@@ -18,6 +18,9 @@ import { tagLabel } from "@/lib/heroes";
 import { getCachedPlayback, warmVideo } from "@/lib/playback-cache";
 import { formatCount, formatRelativeTime } from "@/lib/video";
 import type { FeedClip } from "@/types/clips";
+import { clipPath } from "@/lib/routes";
+import { seedViewer } from "@/lib/viewer-seed";
+import { SeededLink } from "@/components/feed/seeded-link";
 
 export function HeroChips({ tags }: { tags: string[] }) {
   if (tags.length === 0) return null;
@@ -44,8 +47,9 @@ export function HeroChips({ tags }: { tags: string[] }) {
 function PhotoPreview({ clip, title }: { clip: FeedClip; title: string }) {
   const cover = clip.cover;
   return (
-    <Link
-      href={`/clip/${clip.id}`}
+    <SeededLink
+      href={clipPath(clip)}
+      seed={clip}
       aria-label={`Open ${title || "photo post"}${clip.mediaCount > 1 ? `, ${clip.mediaCount} photos` : ""}`}
       className="relative block w-full overflow-hidden rounded-xl bg-card"
       style={{ aspectRatio: String(cover ? carouselRatio(cover.width, cover.height) : 1), maxHeight: "min(80dvh, 720px)" }}
@@ -65,7 +69,7 @@ function PhotoPreview({ clip, title }: { clip: FeedClip; title: string }) {
           1/{clip.mediaCount}
         </span>
       ) : null}
-    </Link>
+    </SeededLink>
   );
 }
 
@@ -134,8 +138,8 @@ export function ClipCard({
 
   // The card being watched is the one most likely to be opened: have the viewer route ready before the click.
   useEffect(() => {
-    if (active) router.prefetch(`/clip/${clip.id}`);
-  }, [active, clip.id, router]);
+    if (active) router.prefetch(clipPath({ id: clip.id, kind: clip.kind }));
+  }, [active, clip.id, clip.kind, router]);
 
   const photo = clip.kind === "photo";
   const openViewer = useCallback(
@@ -148,9 +152,10 @@ export function ClipCard({
       const warmUrl = clip.videoUrl ?? getCachedPlayback(clip.id)?.url;
       if (warmUrl) warmVideo(warmUrl);
 
-      router.push(`/clip/${clip.id}?t=${encodeURIComponent(String(timestamp))}`);
+      seedViewer(clip);
+      router.push(clipPath(clip, `?t=${encodeURIComponent(String(timestamp))}`));
     },
-    [clip.id, clip.videoUrl, router],
+    [clip, router],
   );
 
   const profileHref = `/profile/${clip.username}`;
@@ -203,7 +208,7 @@ export function ClipCard({
             />
           </div>
           <h2 id={`clip-${clip.id}-title`} className={text.title ? "mt-0.5 text-[15px] font-medium leading-6" : "sr-only"}>
-            <Link href={`/clip/${clip.id}`}>{text.title || "Photo post"}</Link>
+            <SeededLink href={clipPath(clip)} seed={clip}>{text.title || "Photo post"}</SeededLink>
           </h2>
           {text.description ? <p className="line-clamp-2 whitespace-pre-line text-sm leading-6 text-muted">{text.description}</p> : null}
           <HeroChips tags={text.heroTags} />
@@ -235,12 +240,12 @@ export function ClipCard({
               liked={Boolean(clip.liked)}
               count={clip.likesCount}
             />
-            <Link href={`/clip/${clip.id}#comments`} className="action-btn">
+            <SeededLink href={clipPath(clip, "#comments")} seed={clip} className="action-btn">
               <MessageCircle aria-hidden="true" className="h-[18px] w-[18px]" />
               <span className="sr-only">Comments</span>
               <span>{formatCount(clip.commentsCount)}</span>
-            </Link>
-            <ShareButton path={`/clip/${clip.id}`} compact />
+            </SeededLink>
+            <ShareButton path={clipPath(clip)} compact />
           </div>
           {photo ? <span className="ml-auto" /> : <span className="ml-auto text-xs tabular-nums text-muted">{formatCount(clip.viewsCount)} views</span>}
           <BookmarkButton clipId={clip.id} saved={saved} onSavedChange={changeSaved} className="-mr-2.5 ml-1" />

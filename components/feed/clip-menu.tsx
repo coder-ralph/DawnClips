@@ -33,6 +33,7 @@ import { CommentSettingsDialog, DeleteClipDialog, type CommentsMode } from "@/co
 import { apiErrorMessage } from "@/lib/api-client";
 import { editWindowMs, formatCountdown } from "@/lib/clip-text";
 import { useNow } from "@/lib/use-now";
+import { clipPath } from "@/lib/routes";
 
 type Dialogs = "report" | "block" | "comments" | "delete" | "edit" | "embed" | "insights" | null;
 
@@ -102,7 +103,7 @@ export function ClipMenu({
 
   async function copyLink() {
     try {
-      await navigator.clipboard.writeText(new URL(`/clip/${clipId}`, window.location.origin).toString());
+      await navigator.clipboard.writeText(new URL(clipPath({ id: clipId, kind: clip.kind }), window.location.origin).toString());
       toast("Link copied");
     } catch {
       toast("Could not copy the link", "error");
