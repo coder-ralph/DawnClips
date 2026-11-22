@@ -17,6 +17,7 @@ type Db = {
 
 const schemaUrl = new URL("../supabase/schema.sql", import.meta.url);
 const phase15Url = new URL("../supabase/schema-phase15.sql", import.meta.url);
+const phase16Url = new URL("../supabase/schema-phase16.sql", import.meta.url);
 
 let dbPromise: Promise<Db | null> | null = null;
 function openDb(): Promise<Db | null> {
@@ -124,16 +125,59 @@ const feed = async (db: Db, who: User | null, name = "latest", limit = 8) =>
   rpc<{ clips: FeedClip[]; next_cursor: { created_at: string; id: string; score: number } | null }>(db, who, "list_feed($1, null, null, null, $2)", [name, limit]);
 const feedIds = async (db: Db, who: User | null) => (await feed(db, who)).clips.map((clip) => clip.id);
 
-test("the phase 15 file is the end of schema.sql and can be run again without changing data", async (t) => {
+test("phase 15 is part of schema.sql, phase 16 is the end of it, and both can be run again without changing data", async (t) => {
   const schema = readFileSync(schemaUrl, "utf8");
   const phase = readFileSync(phase15Url, "utf8");
-  assert.ok(schema.trimEnd().endsWith(phase.trimEnd()), "schema.sql must end with schema-phase15.sql");
+  const phase16 = readFileSync(phase16Url, "utf8");
+  assert.ok(schema.includes(phase.trimEnd()), "schema.sql must contain schema-phase15.sql as written");
+  assert.ok(schema.trimEnd().endsWith(phase16.trimEnd()), "schema.sql must end with schema-phase16.sql");
+  assert.ok(schema.indexOf(phase.trimEnd()) < schema.lastIndexOf(phase16.trimEnd()), "phase 16 comes after phase 15");
   await withDb(t, async (db) => {
     const owner = await newUser(db, "Again");
     const post = await newPhotoPost(db, owner, [[100, 100], [200, 100]]);
     await db.exec(phase);
+    await db.exec(phase16);
     const { rows } = await db.query("select count(*)::int as n from public.post_media where post_id = $1", [post]);
     assert.equal(rows[0].n, 2);
+  });
+});
+
+test("phase 16: the empty-comment guard runs as its owner, so image-only comments never depend on the caller's grants", async (t) => {
+  await withDb(t, async (db) => {
+    const { rows } = await db.query("select prosecdef from pg_proc where proname = 'check_comment_content'");
+    assert.equal(rows[0].prosecdef, true);
+    const owner = await newUser(db, "Guard");
+    const author = await newUser(db, "Sender");
+    const clip = await newPhotoPost(db, owner, [[10, 10]]);
+    // A signed-in user cannot read comment_media at all; posting an image-only comment must still work.
+    await assert.rejects(asUser(db, author.sub, () => db.query("select 1 from public.comment_media limit 1")), /permission denied/);
+    const image = await newCommentImage(db, author);
+    const posted = await rpc<{ content: string }>(db, author, "add_comment_with_media($1::uuid, null, '', $2::uuid)", [clip, image]);
+    assert.equal(posted.content, "");
+    // Still refused: no text and no image.
+    await assert.rejects(rpc(db, author, "add_comment($1::uuid, null, '')", [clip]));
+  });
+});
+
+test("phase 16: notifications and a profile's comments say whether the clip is a video or a photo post", async (t) => {
+  await withDb(t, async (db) => {
+    const owner = await newUser(db, "Notified");
+    const fan = await newUser(db, "Fan");
+    const photo = await newPhotoPost(db, owner, [[10, 10]]);
+    const video = await newVideo(db, owner);
+    await rpc(db, fan, "set_like($1::uuid, true)", [photo]);
+    await rpc(db, fan, "set_like($1::uuid, true)", [video]);
+    await rpc(db, fan, "set_follow($1::uuid, true)", [owner.id]);
+    await rpc(db, fan, "add_comment($1::uuid, null, 'hi')", [photo]);
+    const notes = await rpc<Array<{ type: string; reference_id: string; clip_kind: string | null }>>(db, owner, "list_notifications(30)");
+    const kindOf = (id: string, type: string) => notes.find((note) => note.reference_id === id && note.type === type)?.clip_kind;
+    assert.equal(kindOf(photo, "like"), "photo");
+    assert.equal(kindOf(photo, "comment"), "photo");
+    assert.equal(kindOf(video, "like"), "video");
+    assert.equal(notes.find((note) => note.type === "follow")?.clip_kind ?? null, null);
+
+    const activity = await rpc<Array<{ clip_id: string; kind: string }>>(db, owner, "profile_activity($1::uuid, 'comments', 12)", [fan.id]);
+    assert.equal(activity.find((row) => row.clip_id === photo)?.kind, "photo");
   });
 });
 

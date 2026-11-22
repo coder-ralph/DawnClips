@@ -2,6 +2,7 @@
 
 import { useCallback, useRef, useState } from "react";
 import { PhotoCarousel } from "@/components/post/photo-carousel";
+import { getViewerSeed, withLoadedCover } from "@/lib/viewer-seed";
 import type { PostImage } from "@/types/clips";
 
 /**
@@ -9,7 +10,8 @@ import type { PostImage } from "@/types/clips";
  * (through the same authorisation as the page) so a viewer that stays open for a long time keeps working.
  */
 export function PostMedia({ postId, initial, title }: { postId: string; initial: PostImage[]; title: string }) {
-  const [images, setImages] = useState(initial);
+  // The first image keeps the URL the feed card already loaded (it is in the browser cache), so it shows without a download.
+  const [images, setImages] = useState(() => withLoadedCover(initial, getViewerSeed(postId)));
   const lastRefresh = useRef(0);
 
   const refresh = useCallback(async () => {

@@ -2,7 +2,7 @@ import { auth } from "@clerk/nextjs/server";
 import { z } from "zod";
 import { discardUnattachedCommentImage } from "@/lib/media-cleanup";
 import { verifyUploadedImage, withSignedCommentImage } from "@/lib/post-media";
-import { commentImageKey } from "@/lib/media";
+import { commentImageKey, isRetryableCommentFailure } from "@/lib/media";
 import { ensureCurrentProfile } from "@/lib/profile";
 import { callSocial } from "@/lib/social";
 import { createAdminSupabaseClient } from "@/lib/supabase/admin";
@@ -96,7 +96,12 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
     media: mediaId,
   });
   if (!result.ok) {
-    // Not posted (not allowed, rate, comment missing...): the image goes too, and the person adds it again on retry.
+    if (isRetryableCommentFailure(result.status)) {
+      // The database could not take the comment right now. The image stays uploaded and verified, so pressing Send again
+      // with the same photo works; nothing is deleted that the browser is still holding on to.
+      return Response.json({ error: "Could not post the comment. Your photo is still attached, so try again." }, { status: result.status });
+    }
+    // Rejected for good (not allowed, comment gone...): the image goes too, and the browser drops it as well.
     await discardUnattachedCommentImage(admin, ownerId, mediaId);
     return Response.json({ error: result.error }, { status: result.status });
   }

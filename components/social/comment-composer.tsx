@@ -35,6 +35,7 @@ export function CommentComposer({
   attachmentError,
   onPickImage,
   onRemoveImage,
+  onRetryImage,
 }: {
   id: string;
   label: string;
@@ -52,6 +53,8 @@ export function CommentComposer({
   attachmentError?: string;
   onPickImage?: (file: File) => void;
   onRemoveImage?: () => void;
+  /** Uploads the same photo again after a failed upload. */
+  onRetryImage?: () => void;
 }) {
   const fileInput = useRef<HTMLInputElement>(null);
   const textarea = useRef<HTMLTextAreaElement>(null);
@@ -147,6 +150,11 @@ export function CommentComposer({
               <X aria-hidden="true" className="h-3.5 w-3.5" />
             </button>
           </div>
+          {attachment.state === "failed" && onRetryImage ? (
+            <button type="button" onClick={onRetryImage} className="mt-1 rounded-full border px-3 py-1 text-xs font-medium hover:bg-hover focus-visible:outline-2 focus-visible:outline-accent-text">
+              Retry upload
+            </button>
+          ) : null}
         </div>
       ) : null}
       {attachmentError ? (

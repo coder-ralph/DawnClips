@@ -19,6 +19,7 @@ import type { Playback } from "@/lib/playback-cache";
 import { cn } from "@/lib/utils";
 import { formatCount, formatRelativeTime } from "@/lib/video";
 import type { ClipDetail, ClipMoment } from "@/types/clips";
+import { clipPath } from "@/lib/routes";
 
 const roundButton =
   "flex h-10 w-10 items-center justify-center rounded-full bg-black/60 text-white backdrop-blur-sm transition duration-150 hover:bg-neutral-700/85 motion-safe:active:scale-95 focus-visible:outline-white";
@@ -225,7 +226,7 @@ export function ClipViewer({
                 <span className="sr-only">Comments</span>
                 <span>{formatCount(clip.commentsCount)}</span>
               </button>
-              <ShareButton path={`/clip/${clip.id}`} compact />
+              <ShareButton path={clipPath(clip)} compact />
             </div>
             {photo ? <span className="ml-auto" /> : <span className="ml-auto text-xs tabular-nums text-muted">{formatCount(clip.viewsCount)} views</span>}
             <BookmarkButton clipId={clip.id} saved={saved} onSavedChange={setSaved} className="-mr-2.5 ml-1" />

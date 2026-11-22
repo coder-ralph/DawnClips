@@ -17,7 +17,8 @@ import { useToast } from "@/components/ui/toast";
 import { commentLikeLabel } from "@/lib/a11y-labels";
 import { apiErrorMessage } from "@/lib/api-client";
 import { withLike, withLikeDefaults, withLikeState } from "@/lib/comment-likes";
-import { commentImagePrepare, prepareImage } from "@/lib/image-prepare";
+import { commentImagePrepare, prepareImage, type PreparedImage } from "@/lib/image-prepare";
+import { isRetryableCommentFailure } from "@/lib/media";
 import { removeSubtree, restoreComments, subtreeIds, visibleComments } from "@/lib/comment-tree";
 import { cn } from "@/lib/utils";
 import { formatCount, formatRelativeTime } from "@/lib/video";
@@ -38,7 +39,7 @@ type Comment = {
   media?: { id: string; width: number; height: number; url: string } | null;
 };
 
-type Attachment = CommentAttachment & { token: number; mediaId?: string; width: number; height: number; error?: string };
+type Attachment = CommentAttachment & { token: number; mediaId?: string; width: number; height: number; error?: string; image: PreparedImage };
 
 export type CommentViewer = { username: string; displayName: string; avatarUrl: string | null };
 
@@ -106,9 +107,23 @@ export function CommentSection({
     attachmentsRef.current = attachments;
   }, [attachments]);
 
+  // When the viewer is closed (it is kept alive, hidden, so state would otherwise outlive it) or leaves the page, a photo
+  // that was uploaded but not posted is deleted from storage and forgotten: nothing is left behind in R2, and a reopened
+  // viewer never shows a preview whose file has been released or an id the server may have swept. Uploads still in
+  // flight are invalidated here and delete themselves when they finish.
   useEffect(() => {
     return () => {
-      for (const item of Object.values(attachmentsRef.current)) URL.revokeObjectURL(item.previewUrl);
+      const left = Object.values(attachmentsRef.current);
+      attachmentsRef.current = {};
+      attachmentToken.current += 1;
+      for (const item of left) {
+        URL.revokeObjectURL(item.previewUrl);
+        if (item.mediaId) void fetch(`/api/comments/media/${item.mediaId}`, { method: "DELETE", keepalive: true }).catch(() => undefined);
+      }
+      if (left.length > 0) {
+        setAttachments({});
+        setAttachmentErrors({});
+      }
     };
   }, []);
 
@@ -125,6 +140,9 @@ export function CommentSection({
     const item = attachmentsRef.current[key];
     if (!item) return;
     URL.revokeObjectURL(item.previewUrl);
+    const { [key]: _gone, ...rest } = attachmentsRef.current;
+    void _gone;
+    attachmentsRef.current = rest;
     setAttachments((current) => {
       const next = { ...current };
       delete next[key];
@@ -141,12 +159,23 @@ export function CommentSection({
       setAttachmentError(key, prepared.error);
       return;
     }
+    await startUpload(key, prepared.image);
+  }
+
+  /** Records the image as pending, sends it to storage with the presigned URL, and marks it ready to post. */
+  async function startUpload(key: string, image: PreparedImage) {
     const token = ++attachmentToken.current;
-    const { image } = prepared;
     const previewUrl = URL.createObjectURL(image.file);
-    const base = { token, previewUrl, width: image.width, height: image.height };
+    const base = { token, previewUrl, width: image.width, height: image.height, image };
+    // Kept in the ref at once (the state mirror only catches up after a render) so every check below sees it.
+    attachmentsRef.current = { ...attachmentsRef.current, [key]: { ...base, state: "uploading" } };
     setAttachments((current) => ({ ...current, [key]: { ...base, state: "uploading" } }));
     const stillWanted = () => attachmentsRef.current[key]?.token === token;
+    const forget = (id: string) => void fetch(`/api/comments/media/${id}`, { method: "DELETE" }).catch(() => undefined);
+    const update = (change: Partial<Attachment>) => {
+      attachmentsRef.current = attachmentsRef.current[key]?.token === token ? { ...attachmentsRef.current, [key]: { ...attachmentsRef.current[key], ...change } } : attachmentsRef.current;
+      setAttachments((current) => (current[key]?.token === token ? { ...current, [key]: { ...current[key], ...change } } : current));
+    };
     let mediaId: string | undefined;
     try {
       const started = await fetch("/api/comments/media/initiate", {
@@ -154,23 +183,36 @@ export function CommentSection({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ mimeType: image.mime, size: image.file.size, width: image.width, height: image.height }),
       });
-      if (!started.ok) throw new Error(await apiErrorMessage(started, "Could not upload the photo."));
+      if (!started.ok) throw new Error(await apiErrorMessage(started, "Could not start the upload."));
       const body = (await started.json()) as { mediaId: string; uploadUrl: string; headers: Record<string, string> };
       mediaId = body.mediaId;
-      if (!stillWanted()) {
-        void fetch(`/api/comments/media/${mediaId}`, { method: "DELETE" }).catch(() => undefined);
-        return;
+      if (!stillWanted()) return forget(mediaId);
+      update({ mediaId });
+      let sent: Response;
+      try {
+        sent = await fetch(body.uploadUrl, { method: "PUT", headers: body.headers, body: image.file });
+      } catch {
+        throw new Error("Could not reach photo storage. Check your connection and retry.");
       }
-      setAttachments((current) => (current[key]?.token === token ? { ...current, [key]: { ...current[key], mediaId } } : current));
-      const sent = await fetch(body.uploadUrl, { method: "PUT", headers: body.headers, body: image.file });
-      if (!sent.ok) throw new Error("Could not upload the photo.");
-      setAttachments((current) => (current[key]?.token === token ? { ...current, [key]: { ...current[key], state: "ready" } } : current));
+      if (!sent.ok) throw new Error(sent.status === 403 ? "The upload link expired. Retry." : "Could not upload the photo. Retry.");
+      // The person may have removed the photo or closed the viewer while it was uploading.
+      if (!stillWanted()) return forget(mediaId);
+      update({ state: "ready" });
     } catch (caught) {
+      if (mediaId) forget(mediaId);
       if (!stillWanted()) return;
-      if (mediaId) void fetch(`/api/comments/media/${mediaId}`, { method: "DELETE" }).catch(() => undefined);
-      setAttachments((current) => (current[key]?.token === token ? { ...current, [key]: { ...current[key], state: "failed", mediaId: undefined } } : current));
-      setAttachmentError(key, caught instanceof Error ? caught.message : "Could not upload the photo.");
+      update({ state: "failed", mediaId: undefined });
+      setAttachmentError(key, caught instanceof Error ? caught.message : "Could not upload the photo. Retry.");
     }
+  }
+
+  /** Uploads the same (already prepared) image again after a failed upload, without choosing the file again. */
+  function retryImage(key: string) {
+    const item = attachmentsRef.current[key];
+    if (!item || item.state !== "failed") return;
+    setAttachmentError(key, "");
+    URL.revokeObjectURL(item.previewUrl);
+    void startUpload(key, item.image);
   }
 
   function removeImage(key: string) {
@@ -210,9 +252,9 @@ export function CommentSection({
       if (!response.ok) {
         setComments((current) => current.filter((item) => item.id !== tempId));
         setCount((value) => Math.max(0, value - 1));
-        // The server deletes the image when a comment cannot be posted (unless it only needs another try), so the
-        // person adds it again; the text stays in the box.
-        if (attached && ![409, 429, 500, 502, 503].includes(response.status)) dropAttachment(key, { deleteUpload: false });
+        // The server deletes the image only when the comment was refused for good; for a busy or unreachable server it
+        // keeps it, and so does the box, so Send can simply be pressed again. The text stays either way.
+        if (attached && !isRetryableCommentFailure(response.status)) dropAttachment(key, { deleteUpload: false });
         toast(await apiErrorMessage(response, "Could not post the comment."), "error");
         return;
       }
@@ -459,6 +501,7 @@ export function CommentSection({
                   attachmentError={attachmentErrors[`reply-${comment.id}`]}
                   onPickImage={(file) => void pickImage(`reply-${comment.id}`, file)}
                   onRemoveImage={() => removeImage(`reply-${comment.id}`)}
+                  onRetryImage={() => retryImage(`reply-${comment.id}`)}
                 />
               </div>
             ) : null}
@@ -495,6 +538,7 @@ export function CommentSection({
               attachmentError={attachmentErrors.new}
               onPickImage={(file) => void pickImage("new", file)}
               onRemoveImage={() => removeImage("new")}
+              onRetryImage={() => retryImage("new")}
             />
           </div>
         </div>

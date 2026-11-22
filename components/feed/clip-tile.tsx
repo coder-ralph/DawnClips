@@ -1,8 +1,9 @@
 import { Eye, Images, Lock } from "lucide-react";
-import Link from "next/link";
 import { ClipThumb } from "@/components/feed/clip-thumb";
 import { Avatar } from "@/components/ui/avatar";
 import { formatCount, formatRelativeTime } from "@/lib/video";
+import { clipPath } from "@/lib/routes";
+import { SeededLink } from "@/components/feed/seeded-link";
 
 export type ClipSummary = {
   id: string;
@@ -46,7 +47,7 @@ function VisibilityBadge({ visibility }: { visibility?: string }) {
 /** Grid cell: poster first, text underneath. Used on profile, explore and saved. */
 export function ClipTile({ clip }: { clip: ClipSummary }) {
   return (
-    <Link href={`/clip/${clip.id}`} className="group block rounded-xl">
+    <SeededLink href={clipPath(clip)} seed={clip} className="group block rounded-xl">
       <div className="relative overflow-hidden rounded-xl">
         <ClipThumb src={clip.thumbnailUrl} clipId={clip.id} photo={clip.kind === "photo"} className="transition-transform duration-200 group-hover:scale-[1.03]" />
         <VisibilityBadge visibility={clip.visibility} />
@@ -70,7 +71,7 @@ export function ClipTile({ clip }: { clip: ClipSummary }) {
           </span>
         </p>
       ) : null}
-    </Link>
+    </SeededLink>
   );
 }
 
@@ -89,7 +90,7 @@ export function ClipGrid({ clips }: { clips: ClipSummary[] }) {
 /** Compact list row: poster left, text right. Used for related clips and liked clips. */
 export function ClipRow({ clip, replace = false }: { clip: ClipSummary; replace?: boolean }) {
   return (
-    <Link href={`/clip/${clip.id}`} replace={replace} className="group flex gap-3 px-4 py-3 transition-colors hover:bg-hover md:px-5">
+    <SeededLink href={clipPath(clip)} seed={clip} replace={replace} className="group flex gap-3 px-4 py-3 transition-colors hover:bg-hover md:px-5">
       <div className="relative w-36 shrink-0 overflow-hidden rounded-lg sm:w-44">
         <ClipThumb src={clip.thumbnailUrl} clipId={clip.id} photo={clip.kind === "photo"} />
         <VisibilityBadge visibility={clip.visibility} />
@@ -108,6 +109,6 @@ export function ClipRow({ clip, replace = false }: { clip: ClipSummary; replace?
           </p>
         ) : null}
       </div>
-    </Link>
+    </SeededLink>
   );
 }

@@ -1,10 +1,10 @@
 "use client";
 
 import { Monitor, Moon, Sun } from "lucide-react";
-import { useActionState } from "react";
+import { useActionState, useId } from "react";
 import { updatePreferences } from "@/app/(main)/settings/preferences-action";
 import { Button } from "@/components/ui/button";
-import { Field, inputClass } from "@/components/ui/field";
+import { SelectMenu } from "@/components/ui/select-menu";
 import { Switch } from "@/components/ui/switch";
 import { languages, translate, type Language } from "@/lib/i18n";
 import { cn } from "@/lib/utils";
@@ -41,6 +41,8 @@ function Section({ title, description, children }: { title: string; description?
 
 export function PreferencesForm({ settings }: { settings: Settings }) {
   const [state, action, pending] = useActionState(updatePreferences, initial);
+  const languageId = useId();
+  const languageLabelId = useId();
   const t = (key: Parameters<typeof translate>[1]) => translate(settings.language, key);
   const themes = [
     { value: "dark", label: t("themeDark"), icon: Moon },
@@ -69,13 +71,12 @@ export function PreferencesForm({ settings }: { settings: Settings }) {
             ))}
           </div>
         </fieldset>
-        <Field label={t("language")} className="mt-4">
-          <select name="language" defaultValue={settings.language} className={inputClass}>
-            {languages.map((language) => (
-              <option key={language.code} value={language.code}>{language.label}</option>
-            ))}
-          </select>
-        </Field>
+        <div className="mt-4">
+          <label id={languageLabelId} htmlFor={languageId} className="block text-sm font-medium text-foreground">{t("language")}</label>
+          <div className="mt-1.5">
+            <SelectMenu id={languageId} labelledBy={languageLabelId} name="language" defaultValue={settings.language} options={languages.map((language) => ({ value: language.code, label: language.label }))} />
+          </div>
+        </div>
       </Section>
 
       <Section title={t("privacy")} description="Choose what other people can see on your profile.">
