@@ -2,6 +2,7 @@ import { FollowsYouBadge } from "@/components/profile/follows-you-badge";
 import { ProfileStats } from "@/components/profile/profile-stats";
 import { ProfileGameInfo } from "@/components/profile/profile-game-info";
 import { Avatar } from "@/components/ui/avatar";
+import { CopyChip } from "@/components/ui/copy-chip";
 import { countryName } from "@/lib/countries";
 import { noRelationship, type Relationship } from "@/lib/relationships";
 import { formatJoinDate } from "@/lib/utils";
@@ -27,10 +28,10 @@ export function ProfileView({ profile, relationship = noRelationship }: { profil
       ) : profile.isOwn ? (
         <p className="mt-3 text-[15px] text-muted">Add a short bio from Edit profile.</p>
       ) : null}
-      <p className="mt-2 text-sm text-muted">
-        {country} · Joined {formatJoinDate(profile.createdAt)}
-        {profile.roleId ? <> · Role ID: <span className="tabular-nums">{profile.roleId}</span></> : null}
-      </p>
+      <div className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-2 text-sm text-muted">
+        <span>{country} · Joined {formatJoinDate(profile.createdAt)}</span>
+        {profile.roleId ? <CopyChip label="Role ID" value={profile.roleId} title="Click to copy MLBB Role ID" /> : null}
+      </div>
       <ProfileGameInfo highestRank={profile.highestRank} rankStars={profile.rankStars} favoriteRoles={profile.favoriteRoles} />
       {/* The key re-reads the counts after a refresh (for example once a follower was removed). */}
       <ProfileStats key={`${profile.followersCount}:${profile.followingCount}`} profile={profile} relationship={relationship} />
