@@ -1,13 +1,19 @@
 "use client";
 
-import { useState } from "react";
+import { useId, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
-import { Field, inputClass } from "@/components/ui/field";
+import { SelectMenu } from "@/components/ui/select-menu";
 import { useToast } from "@/components/ui/toast";
 import { apiErrorMessage } from "@/lib/api-client";
 
 export type CommentsMode = "everyone" | "followers" | "disabled";
+
+const commentModes = [
+  { value: "everyone", label: "Everyone" },
+  { value: "followers", label: "Followers only" },
+  { value: "disabled", label: "Turned off" },
+] as const;
 
 export function CommentSettingsDialog({
   open,
@@ -23,6 +29,8 @@ export function CommentSettingsDialog({
   const toast = useToast();
   const [mode, setMode] = useState<CommentsMode>(initialMode);
   const [pending, setPending] = useState(false);
+  const modeId = useId();
+  const modeLabelId = useId();
 
   async function save() {
     setPending(true);
@@ -58,13 +66,17 @@ export function CommentSettingsDialog({
         </>
       }
     >
-      <Field label="Comments">
-        <select value={mode} onChange={(event) => setMode(event.target.value as CommentsMode)} className={inputClass}>
-          <option value="everyone">Everyone</option>
-          <option value="followers">Followers only</option>
-          <option value="disabled">Turned off</option>
-        </select>
-      </Field>
+      <label id={modeLabelId} htmlFor={modeId} className="block text-sm font-medium text-foreground">Comments</label>
+      <div className="mt-1.5">
+        <SelectMenu
+          id={modeId}
+          labelledBy={modeLabelId}
+          name="commentsMode"
+          defaultValue={mode}
+          options={commentModes}
+          onChange={(value) => setMode(value as CommentsMode)}
+        />
+      </div>
     </Dialog>
   );
 }

@@ -51,7 +51,7 @@ Then, in the Clerk Dashboard:
 2. Open Authentication → Sign In / Providers → Add provider → Clerk, and paste the Clerk domain.
 3. Copy the project URL and the publishable/anon key into `.env.local`.
 4. Copy the service-role key into `SUPABASE_SERVICE_ROLE_KEY`. Never expose it to the browser.
-5. Run `schema.sql` in the SQL editor. If an older schema is already applied, run `schema-phase2.sql` through `schema-phase5.sql` in order.
+5. Run `schema.sql` in the SQL editor. If an older schema is already applied, run the `schema-phaseN.sql` files after the one you last applied, in order (the newest is `schema-phase18.sql`).
 
 The SQL editor runs as the table owner and bypasses RLS. It does not prove the policies. Test as the Authenticated role.
 
@@ -69,6 +69,35 @@ Uploads go from the browser straight to R2. The app verifies the object size, co
 Create a Clerk webhook endpoint at `/api/webhooks/clerk` for `user.created`, `user.updated`, and `user.deleted`. Put the signing secret in `CLERK_WEBHOOK_SIGNING_SECRET`.
 
 Webhook delivery is eventually consistent. The app also creates a profile on the first authenticated request, so sign-in does not wait for the webhook. `user.deleted` only marks the profile pending deletion. It does not remove clips or R2 objects; that cleanup is a later phase, and deleting the profile first would lose the object keys.
+
+### Browser notifications (Web Push)
+
+People can turn on notifications for this browser or device in Settings → Notifications. The browser's permission prompt appears only when they press **Enable**, never on page load.
+
+1. Generate a key pair once: `npx web-push generate-vapid-keys`.
+2. Set `NEXT_PUBLIC_VAPID_PUBLIC_KEY` (public key) and `VAPID_PRIVATE_KEY` (private key, server only). `VAPID_SUBJECT` is optional (a `mailto:` or `https:` contact; it defaults to the site URL).
+3. Run `schema-phase18.sql`. It adds the `push_subscriptions` table (server only: no browser access), the delivery claim used to avoid duplicates, and the "liked your comment" notification type.
+
+Without the keys the switch shows "not available yet" and nothing is sent. Keep the private key out of the repository.
+
+What it sends: a new follower ("started following you! Follow them back now!"), a like on a clip or post, a comment on a clip or post, a reply to a comment, and a like on a comment. Tapping one opens the profile, clip, post or comment section. It follows the same switches as in-app notifications: a type that is switched off, blocked or restricted people, and your own actions never notify.
+
+How delivery works: the notification row is created by the database as before. After the request that caused it, the server claims recent unread rows once (`claim_push_notifications`, which locks rows so two requests cannot both send the same one) and sends them with the `web-push` library. Each message carries the notification id as its topic, so a repeat replaces the earlier one. A subscription that the push service reports as gone (404 or 410) is removed.
+
+Limits to know about:
+
+- Support is the browser's: current Chrome, Edge and Firefox on desktop and Android, and Safari on macOS. On iPhone and iPad (iOS 16.4 or later) it works only after Share → Add to Home Screen and opening DawnClips from the home screen; the app manifest makes that possible. Settings explains this when it detects iOS in a normal tab.
+- If permission is blocked in the browser, Settings says so; it can only be changed in the browser's site settings.
+- A notification is sent only when the action went through this server. A message sent while the device is offline is held by the push service for up to an hour, then dropped; the in-app notification is still there.
+- Opening a push does not mark the notification as read, and the badge on the app icon is not synced.
+- The service worker (`public/sw.js`) only shows notifications and handles taps. It caches nothing and does not touch requests or video.
+- The delivery path has been tested against a real Postgres schema and in unit tests, but a real push to a real phone needs your keys and a device; test that after deploying.
+
+### Settings
+
+Settings has eight sections: Public profile, Sign-in & security, Blocked, restricted & muted, Appearance, Privacy, Playback and Notifications, plus Delete account. Preferences save automatically a moment after each change; the header shows "All changes saved". Settings and Sign out are in the **More** menu, not in the main navigation.
+
+Sign-in & security is built in DawnClips on top of Clerk's user and session APIs: change email (a 6-digit code is sent to the new address, which becomes primary only after it is verified), connect or disconnect Google (never the last way to sign in), see where you are signed in, and sign out one device or all of them. Clerk may ask for a fresh sign-in confirmation before a sensitive change. This needs email verification code enabled in the Clerk dashboard (see above).
 
 ### Local development
 
@@ -98,4 +127,4 @@ npm run build
 
 ## Not in this phase
 
-Web push is not implemented. The web push setting stays off. Account deletion removes R2 objects before database rows and does not report success if cleanup fails.
+Account deletion removes R2 objects before database rows and does not report success if cleanup fails.

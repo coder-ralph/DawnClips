@@ -1,5 +1,7 @@
 import "server-only";
+import { after } from "next/server";
 import { logDbError } from "@/lib/db-log";
+import { deliverPendingPush } from "@/lib/push";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
 
 export function socialError(error: { message?: string } | null) {
@@ -19,6 +21,9 @@ export function socialError(error: { message?: string } | null) {
   return { status: 500, error: "Could not update that." };
 }
 
+/** The actions that can create a notification. After one succeeds, anything waiting is delivered as a browser notification. */
+const notifyingActions = new Set(["set_like", "set_follow", "add_comment", "add_comment_with_media", "set_comment_like"]);
+
 export async function callSocial<T>(name: string, args: Record<string, unknown>) {
   const supabase = createServerSupabaseClient();
   if (!supabase) return { ok: false as const, status: 503, error: "Supabase is not configured." };
@@ -29,6 +34,7 @@ export async function callSocial<T>(name: string, args: Record<string, unknown>)
     const mapped = socialError(error);
     return { ok: false as const, ...mapped };
   }
+  if (notifyingActions.has(name)) after(deliverPendingPush);
   return { ok: true as const, data: data as T };
 }
 

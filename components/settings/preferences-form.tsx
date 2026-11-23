@@ -1,12 +1,15 @@
 "use client";
 
 import { Monitor, Moon, Sun } from "lucide-react";
-import { useActionState, useId } from "react";
+import { useActionState, useEffect, useId, useRef, useState, useTransition } from "react";
 import { updatePreferences } from "@/app/(main)/settings/preferences-action";
-import { Button } from "@/components/ui/button";
+import { BrowserNotifications } from "@/components/settings/browser-notifications";
+import { SettingsSection } from "@/components/settings/settings-section";
+import { applyTheme } from "@/components/theme/theme-sync";
 import { SelectMenu } from "@/components/ui/select-menu";
 import { Switch } from "@/components/ui/switch";
 import { languages, translate, type Language } from "@/lib/i18n";
+import { setSaveStatus } from "@/lib/save-status";
 import { cn } from "@/lib/utils";
 
 type Settings = {
@@ -27,22 +30,38 @@ type Settings = {
   notifyFollows: boolean;
 };
 
+type Flag = Exclude<keyof Settings, "theme" | "language">;
+
 const initial: { status: string; message?: string } = { status: "idle" };
+/** How long after the last change the settings are sent, so a run of toggles is saved once. */
+const saveDelay = 500;
 
-function Section({ title, description, children }: { title: string; description?: string; children: React.ReactNode }) {
-  return (
-    <section className="border-t px-4 py-6 md:px-5">
-      <h2 className="text-base font-bold">{title}</h2>
-      {description ? <p className="mt-1 text-sm text-muted">{description}</p> : null}
-      <div className="mt-3">{children}</div>
-    </section>
-  );
-}
-
+/**
+ * Appearance, Privacy, Playback and Notifications. There is no Save button: every change is sent to the same server
+ * action shortly after it is made, and the header shows "All changes saved" once the server has accepted it.
+ */
 export function PreferencesForm({ settings }: { settings: Settings }) {
   const [state, action, pending] = useActionState(updatePreferences, initial);
+  const [, startTransition] = useTransition();
+  const formRef = useRef<HTMLFormElement>(null);
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const languageId = useId();
   const languageLabelId = useId();
+  const [flags, setFlags] = useState<Record<Flag, boolean>>(() => ({
+    showHighlights: settings.showHighlights,
+    showPosts: settings.showPosts,
+    showFollowing: settings.showFollowing,
+    showFollowers: settings.showFollowers,
+    showComments: settings.showComments,
+    showLikes: settings.showLikes,
+    autoplay: settings.autoplay,
+    defaultMuted: settings.defaultMuted,
+    inAppNotifications: settings.inAppNotifications,
+    notifyLikes: settings.notifyLikes,
+    notifyComments: settings.notifyComments,
+    notifyReplies: settings.notifyReplies,
+    notifyFollows: settings.notifyFollows,
+  }));
   const t = (key: Parameters<typeof translate>[1]) => translate(settings.language, key);
   const themes = [
     { value: "dark", label: t("themeDark"), icon: Moon },
@@ -50,9 +69,53 @@ export function PreferencesForm({ settings }: { settings: Settings }) {
     { value: "system", label: t("themeSystem"), icon: Monitor },
   ] as const;
 
+  function schedule() {
+    setSaveStatus("saving");
+    if (timer.current) clearTimeout(timer.current);
+    timer.current = setTimeout(() => {
+      timer.current = null;
+      const form = formRef.current;
+      if (form) startTransition(() => action(new FormData(form)));
+    }, saveDelay);
+  }
+
+  /** Switch props for one flag: its value comes from state, which the form's change handler keeps in step. */
+  const flag = (name: Flag) => ({ name, checked: flags[name] });
+
+  function onFormChange(event: React.ChangeEvent<HTMLFormElement>) {
+    const target = event.target;
+    if (target instanceof HTMLInputElement && target.type === "checkbox") {
+      const name = target.name as Flag;
+      setFlags((current) => ({ ...current, [name]: target.checked }));
+    }
+    schedule();
+  }
+
+  // Report the outcome of the last request, unless another change is already waiting to be sent.
+  useEffect(() => {
+    if (pending || timer.current) return;
+    if (state.status === "error") setSaveStatus("error");
+    else setSaveStatus("saved");
+  }, [pending, state]);
+
+  // Leaving the page within the delay still saves what was changed.
+  useEffect(() => {
+    const form = formRef.current;
+    setSaveStatus("saved");
+    return () => {
+      if (!timer.current) return;
+      clearTimeout(timer.current);
+      timer.current = null;
+      if (form) void updatePreferences(initial, new FormData(form));
+    };
+  }, []);
+
+  const notificationsOff = !flags.inAppNotifications;
+  const visibility = (on: boolean) => (on ? "Public" : "Hidden");
+
   return (
-    <form action={action}>
-      <Section title={t("appearance")}>
+    <form ref={formRef} onChange={onFormChange} onSubmit={(event) => event.preventDefault()}>
+      <SettingsSection id="appearance" title={t("appearance")} description="Choose how DawnClips looks on this device.">
         <fieldset>
           <legend className="sr-only">{t("appearance")}</legend>
           <div className="grid grid-cols-3 gap-2">
@@ -64,7 +127,22 @@ export function PreferencesForm({ settings }: { settings: Settings }) {
                   "has-[:checked]:border-accent-text has-[:checked]:bg-accent-soft has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-accent-text",
                 )}
               >
-                <input type="radio" name="theme" value={value} defaultChecked={settings.theme === value} className="sr-only" />
+                <input
+                  type="radio"
+                  name="theme"
+                  value={value}
+                  defaultChecked={settings.theme === value}
+                  onChange={() => {
+                    // The theme changes on screen at once; saving it is the form's delayed request, like every other change.
+                    applyTheme(value);
+                    try {
+                      window.localStorage.setItem("dawnclips-theme", value);
+                    } catch {
+                      // Storage can be blocked; the saved setting still applies on the next load.
+                    }
+                  }}
+                  className="sr-only"
+                />
                 <Icon aria-hidden="true" className="h-5 w-5" />
                 {label}
               </label>
@@ -74,44 +152,51 @@ export function PreferencesForm({ settings }: { settings: Settings }) {
         <div className="mt-4">
           <label id={languageLabelId} htmlFor={languageId} className="block text-sm font-medium text-foreground">{t("language")}</label>
           <div className="mt-1.5">
-            <SelectMenu id={languageId} labelledBy={languageLabelId} name="language" defaultValue={settings.language} options={languages.map((language) => ({ value: language.code, label: language.label }))} />
+            <SelectMenu
+              id={languageId}
+              labelledBy={languageLabelId}
+              name="language"
+              defaultValue={settings.language}
+              onChange={() => schedule()}
+              options={languages.map((language) => ({ value: language.code, label: language.label }))}
+            />
           </div>
         </div>
-      </Section>
+      </SettingsSection>
 
-      <Section title={t("privacy")} description="Choose what other people can see on your profile.">
-        <div className="divide-y">
-          <Switch name="showHighlights" label="Highlights" description="Your published clips." defaultChecked={settings.showHighlights} />
-          <Switch name="showPosts" label="Posts" description="Your photo posts." defaultChecked={settings.showPosts} />
-          <Switch name="showFollowing" label="Following list" defaultChecked={settings.showFollowing} />
-          <Switch name="showFollowers" label="Follower list" defaultChecked={settings.showFollowers} />
-          <Switch name="showComments" label="Comments" defaultChecked={settings.showComments} />
-          <Switch name="showLikes" label="Likes" defaultChecked={settings.showLikes} />
+      <SettingsSection id="privacy" title={t("privacy")} description="Choose what other people can see on your profile.">
+        <div className="divide-y rounded-xl border px-4">
+          <Switch {...flag("showHighlights")} label="Highlights" description="Your published clips." trailing={visibility(flags.showHighlights)} />
+          <Switch {...flag("showPosts")} label="Posts" description="Your photo posts." trailing={visibility(flags.showPosts)} />
+          <Switch {...flag("showFollowing")} label="Following list" trailing={visibility(flags.showFollowing)} />
+          <Switch {...flag("showFollowers")} label="Follower list" trailing={visibility(flags.showFollowers)} />
+          <Switch {...flag("showComments")} label="Comments" trailing={visibility(flags.showComments)} />
+          <Switch {...flag("showLikes")} label="Likes" trailing={visibility(flags.showLikes)} />
         </div>
-      </Section>
+      </SettingsSection>
 
-      <Section title={t("playback")}>
-        <div className="divide-y">
-          <Switch name="autoplay" label="Autoplay visible clips" description="Plays the clip in view. Off when your device prefers reduced motion." defaultChecked={settings.autoplay} />
-          <Switch name="defaultMuted" label="Start muted" defaultChecked={settings.defaultMuted} />
+      <SettingsSection id="playback" title={t("playback")} description="How clips behave when you watch them.">
+        <div className="divide-y rounded-xl border px-4">
+          <Switch {...flag("autoplay")} label="Autoplay visible clips" description="Plays the clip in view. Off when your device prefers reduced motion." />
+          <Switch {...flag("defaultMuted")} label="Start muted" />
         </div>
-      </Section>
+      </SettingsSection>
 
-      <Section title={t("notifications")}>
-        <div className="divide-y">
-          <Switch name="inAppNotifications" label="In-app notifications" description="Turn this off to stop all notifications." defaultChecked={settings.inAppNotifications} />
-          <Switch name="notifyLikes" label="Likes" defaultChecked={settings.notifyLikes} />
-          <Switch name="notifyComments" label="Comments" defaultChecked={settings.notifyComments} />
-          <Switch name="notifyReplies" label="Replies" defaultChecked={settings.notifyReplies} />
-          <Switch name="notifyFollows" label="New followers" defaultChecked={settings.notifyFollows} />
+      <SettingsSection id="notifications" title={t("notifications")} description="Choose what you hear about, in the app and on this device.">
+        <div className="space-y-3">
+          <BrowserNotifications />
+          <div className="divide-y rounded-xl border px-4">
+            <Switch {...flag("inAppNotifications")} label="In-app notifications" description="Turn this off to stop all notifications." />
+            {/* inert, not disabled: the sub-switches keep their values and still go out with the form. */}
+            <div inert={notificationsOff} className={cn("divide-y transition-opacity", notificationsOff && "opacity-50")}>
+              <Switch {...flag("notifyLikes")} label="Likes" />
+              <Switch {...flag("notifyComments")} label="Comments" />
+              <Switch {...flag("notifyReplies")} label="Replies" />
+              <Switch {...flag("notifyFollows")} label="New followers" />
+            </div>
+          </div>
         </div>
-      </Section>
-
-      <div className="sticky bottom-[calc(3.5rem+env(safe-area-inset-bottom))] z-10 flex items-center gap-4 border-t bg-background/95 px-4 py-3 backdrop-blur md:bottom-0 md:px-5">
-        <Button type="submit" loading={pending}>{pending ? "Saving…" : t("save")}</Button>
-        {state.status === "error" ? <p className="text-sm text-danger" role="alert">{state.message}</p> : null}
-        {state.status === "success" ? <p className="text-sm text-success" role="status">{t("saved")}</p> : null}
-      </div>
+      </SettingsSection>
     </form>
   );
 }

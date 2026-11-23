@@ -2,14 +2,24 @@
 
 import { useClerk } from "@clerk/nextjs";
 import { useState } from "react";
+import { SettingsSection } from "@/components/settings/settings-section";
 import { Button } from "@/components/ui/button";
-import { Field, inputClass } from "@/components/ui/field";
+import { Dialog } from "@/components/ui/dialog";
+import { inputClass } from "@/components/ui/field";
 
 export function DeleteAccount() {
   const { signOut } = useClerk();
+  const [open, setOpen] = useState(false);
   const [confirmation, setConfirmation] = useState("");
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
+
+  function close() {
+    if (pending) return;
+    setOpen(false);
+    setConfirmation("");
+    setError("");
+  }
 
   async function remove() {
     setPending(true);
@@ -42,18 +52,39 @@ export function DeleteAccount() {
   }
 
   return (
-    <section className="border-t px-4 py-6 md:px-5">
-      <h2 className="text-base font-bold text-danger">Delete account</h2>
-      <p className="mt-1 text-sm leading-6 text-muted">
-        This permanently removes your clips, comments, follows, and sign-in account. It cannot be undone.
-      </p>
-      <Field label="Type DELETE to confirm" className="mt-4">
-        <input value={confirmation} onChange={(event) => setConfirmation(event.target.value)} autoComplete="off" className={inputClass} />
-      </Field>
-      {error ? <p className="mt-3 text-sm text-danger" role="alert">{error}</p> : null}
-      <Button variant="dangerSolid" className="mt-4" loading={pending} disabled={confirmation !== "DELETE"} onClick={() => void remove()}>
-        {pending ? "Deleting…" : "Delete account"}
-      </Button>
-    </section>
+    <SettingsSection id="delete" title="Delete account" danger>
+      <div className="flex flex-col gap-3 rounded-xl border border-danger/40 p-4 sm:flex-row sm:items-center sm:justify-between">
+        <p className="text-sm leading-6 text-muted">
+          This permanently removes your clips, comments, follows, and sign-in account. It cannot be undone.
+        </p>
+        <Button variant="dangerSolid" className="shrink-0 self-start sm:self-center" onClick={() => setOpen(true)}>Delete account</Button>
+      </div>
+      <Dialog
+        open={open}
+        onClose={close}
+        title="Delete your account?"
+        description="Your clips, comments, follows and sign-in account will be permanently removed. This cannot be undone."
+        footer={
+          <>
+            <Button variant="ghost" disabled={pending} onClick={close}>Cancel</Button>
+            <Button variant="dangerSolid" loading={pending} disabled={confirmation !== "DELETE"} onClick={() => void remove()}>
+              {pending ? "Deleting…" : "Delete account"}
+            </Button>
+          </>
+        }
+      >
+        <label htmlFor="delete-confirmation" className="block text-sm font-medium">Type DELETE to confirm</label>
+        <input
+          id="delete-confirmation"
+          value={confirmation}
+          onChange={(event) => setConfirmation(event.target.value)}
+          autoComplete="off"
+          autoCapitalize="off"
+          spellCheck={false}
+          className={`${inputClass} mt-1.5`}
+        />
+        {error ? <p className="mt-3 text-sm text-danger" role="alert">{error}</p> : null}
+      </Dialog>
+    </SettingsSection>
   );
 }

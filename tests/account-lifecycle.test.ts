@@ -130,7 +130,8 @@ test("a deleted account's lingering session is treated as signed out, not as a s
 
   const settings = strip(read("app/(main)/settings/page.tsx"));
   assert.doesNotMatch(settings, /\bcurrentUser\(/);
-  assert.match(settings, /currentClerkUser\(\)\.catch\(\(\) => null\)/);
+  // Sign-in details are read in the browser by the native security section, so the page no longer needs the Clerk user.
+  assert.doesNotMatch(settings, /currentClerkUser/);
   assert.match(settings, /if \(sync\.status === "signed_out"\) redirect\("\/account-deleted"\)/);
 });
 

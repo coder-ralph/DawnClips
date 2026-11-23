@@ -208,7 +208,7 @@ test("profile tabs are Highlights, Posts, Liked and Comments, with Posts gated b
   const stats = strip(read("components/profile/profile-stats.tsx"));
   assert.match(stats, /profile\.postsCount/);
   const settings = strip(read("components/settings/preferences-form.tsx"));
-  assert.match(settings, /name="showPosts"/);
+  assert.match(settings, /flag\("showPosts"\)/);
   const action = strip(read("app/(main)/settings/preferences-action.ts"));
   assert.match(action, /show_posts: flagValue\(input\.showPosts\)/);
 });

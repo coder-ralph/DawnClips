@@ -2,21 +2,25 @@
 
 import { Bell, Heart, MessageCircle, Reply, UserPlus, type LucideIcon } from "lucide-react";
 import Link from "next/link";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Avatar } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
 import { RelativeTime } from "@/components/ui/relative-time";
 import { PageHeader } from "@/components/ui/page-container";
 import { useToast } from "@/components/ui/toast";
-import { cn } from "@/lib/utils";
 import { clipPath } from "@/lib/routes";
+import { clearUnread, decrementUnread, getUnread, setUnread } from "@/lib/unread-store";
+import { cn } from "@/lib/utils";
 
 type Notice = {
   id: string;
-  type: "like" | "comment" | "reply" | "follow";
+  type: "like" | "comment" | "reply" | "follow" | "comment_like";
+  /** The clip or photo post for every type except follow; for follow, the follower. */
   reference_id: string | null;
-  /** For like, comment and reply: whether the clip is a video or a photo post. */
+  /** For comment_like: the comment that was liked. */
+  comment_id?: string | null;
+  /** For like, comment, reply and comment_like: whether the clip is a video or a photo post. */
   clip_kind?: "video" | "photo" | null;
   is_read: boolean;
   created_at: string;
@@ -32,15 +36,19 @@ function noticeLabel(item: Notice) {
   return labels[item.type];
 }
 
+const LIST_PAGE = 30;
+
 const labels: Record<Notice["type"], string> = {
   like: "liked your clip",
   comment: "commented on your clip",
   reply: "replied to your comment",
   follow: "started following you",
+  comment_like: "liked your comment",
 };
 
 const icons: Record<Notice["type"], { icon: LucideIcon; className: string }> = {
   like: { icon: Heart, className: "bg-like text-background" },
+  comment_like: { icon: Heart, className: "bg-like text-background" },
   comment: { icon: MessageCircle, className: "bg-accent text-accent-fg" },
   reply: { icon: Reply, className: "bg-accent text-accent-fg" },
   follow: { icon: UserPlus, className: "bg-foreground text-background" },
@@ -59,9 +67,21 @@ export function NotificationList({ initial }: { initial: Notice[] }) {
   const [pending, setPending] = useState(false);
   const unread = items.filter((item) => !item.is_read).length;
 
+  // When the whole inbox is on screen, the list is the truth for the badge: start the bars from it. A longer inbox
+  // (more than one page) keeps the server's count, which also counts what is not loaded here.
+  useEffect(() => {
+    if (initial.length < LIST_PAGE) setUnread(initial.filter((item) => !item.is_read).length);
+  }, [initial]);
+
   async function mark(id?: string) {
+    // One notification is counted once: reading it again (a click on the row and then the dot) does nothing.
+    if (id && items.find((item) => item.id === id)?.is_read !== false) return;
+    if (!id && unread === 0 && getUnread() === 0) return;
     const previous = items;
+    const previousBadge = getUnread();
     setItems((current) => current.map((item) => (!id || item.id === id ? { ...item, is_read: true } : item)));
+    if (id) decrementUnread();
+    else clearUnread();
     if (!id) setPending(true);
     try {
       const response = await fetch("/api/notifications", {
@@ -73,6 +93,7 @@ export function NotificationList({ initial }: { initial: Notice[] }) {
       if (!response.ok) throw new Error("failed");
     } catch {
       setItems(previous);
+      setUnread(previousBadge);
       toast("Could not update notifications.", "error");
     } finally {
       setPending(false);
@@ -111,7 +132,7 @@ export function NotificationList({ initial }: { initial: Notice[] }) {
                   <span className="relative shrink-0">
                     <Avatar src={item.avatar_url} name={name} size={44} />
                     <span className={cn("absolute -bottom-1 -right-1 flex h-5 w-5 items-center justify-center rounded-full ring-2 ring-background", className)}>
-                      <Icon aria-hidden="true" className="h-3 w-3" fill={item.type === "like" ? "currentColor" : "none"} />
+                      <Icon aria-hidden="true" className="h-3 w-3" fill={item.type === "like" || item.type === "comment_like" ? "currentColor" : "none"} />
                     </span>
                   </span>
                   <span className="min-w-0 text-[15px] leading-5">
