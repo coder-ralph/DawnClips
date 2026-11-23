@@ -1,7 +1,7 @@
 import { FollowsYouBadge } from "@/components/profile/follows-you-badge";
 import { ProfileStats } from "@/components/profile/profile-stats";
 import { ProfileGameInfo } from "@/components/profile/profile-game-info";
-import { Avatar } from "@/components/ui/avatar";
+import { AvatarViewer } from "@/components/ui/avatar-viewer";
 import { CopyChip } from "@/components/ui/copy-chip";
 import { countryName } from "@/lib/countries";
 import { noRelationship, type Relationship } from "@/lib/relationships";
@@ -21,7 +21,7 @@ export function ProfileView({ profile, relationship = noRelationship }: { profil
             {profile.isOwn ? null : <FollowsYouBadge profileId={profile.id} initial={relationship.followedBy} />}
           </p>
         </div>
-        <Avatar src={profile.avatarUrl} name={profile.displayName} size={80} />
+        <AvatarViewer src={profile.avatarUrl} name={profile.displayName} size={80} />
       </div>
       {profile.bio ? (
         <p className="mt-3 whitespace-pre-wrap break-words text-[15px] leading-6">{profile.bio}</p>

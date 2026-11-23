@@ -9,16 +9,23 @@ export function EditProfileLauncher({
   initial,
   variant = "secondary",
   fullWidth = true,
+  triggerClassName,
 }: {
   initial?: EditableProfile | null;
   variant?: "secondary" | "primary";
   fullWidth?: boolean;
+  /** Replaces the standard button look (Settings uses its own). */
+  triggerClassName?: string;
 }) {
   const [open, setOpen] = useState(false);
   const close = useCallback(() => setOpen(false), []);
   return (
     <>
-      <Button variant={variant} fullWidth={fullWidth} onClick={() => setOpen(true)}>Edit profile</Button>
+      {triggerClassName ? (
+        <button type="button" onClick={() => setOpen(true)} className={triggerClassName}>Edit profile</button>
+      ) : (
+        <Button variant={variant} fullWidth={fullWidth} onClick={() => setOpen(true)}>Edit profile</Button>
+      )}
       <EditProfileModal open={open} onClose={close} initial={initial} />
     </>
   );

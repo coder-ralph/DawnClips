@@ -2,6 +2,7 @@
 
 import { Check, Copy } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
+import { chipAction } from "@/components/ui/chip-style";
 import { useToast } from "@/components/ui/toast";
 import { copyText } from "@/lib/copy-text";
 
@@ -43,7 +44,7 @@ export function CopyChip({ label, value, title, failureMessage }: { label: strin
         onClick={() => void copy()}
         title={title}
         aria-label={`${label} ${value}. ${title}`}
-        className="inline-flex h-7 max-w-full cursor-pointer items-center gap-1.5 rounded-md border bg-hover/40 px-2.5 text-xs text-muted transition-colors hover:bg-hover hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent-text"
+        className={chipAction}
       >
         <span>{label}:</span>
         <span className="font-mono tabular-nums text-foreground">{value}</span>

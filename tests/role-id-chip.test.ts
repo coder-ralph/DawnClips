@@ -77,13 +77,40 @@ test("the Role ID chip: monospace value, copy icon, 'Copied' feedback, tooltip, 
   assert.match(chip, /if \(timer\.current\) clearTimeout\(timer\.current\)/);
 });
 
-test("the Role ID is a chip on the profile page and in Settings, and View your profile goes to the profile", () => {
+test("the Role ID is a chip on the profile page and in Settings; Settings has Edit profile and a chip-styled View profile", () => {
   const profile = read("components/profile/profile-view.tsx");
   assert.match(profile, /<CopyChip label="Role ID" value=\{profile\.roleId\} title="Click to copy MLBB Role ID"/);
   assert.doesNotMatch(profile, /Role ID: <span/);
   const settings = read("components/settings/public-profile-section.tsx");
   assert.match(settings, /<CopyChip label="Role ID" value=\{profile\.roleId\}/);
-  assert.match(settings, /href=\{`\/profile\/\$\{profile\.username\}`\}[^>]*>View your profile<\/Link>/);
-  // The Zone ID stays private: only whether it is set is shown.
-  assert.doesNotMatch(settings, /profile\.zoneId\}\s*<\/|\{profile\.zoneId\}/);
+  // The label is "View profile" again, it goes to the person's own profile, and it shares the chips' look.
+  assert.match(settings, /href=\{`\/profile\/\$\{profile\.username\}`\} className=\{chipLink\}>View profile<\/Link>/);
+  assert.doesNotMatch(settings, /View your profile/);
+  const style = read("components/ui/chip-style.ts");
+  const surface = /const surface = "([^"]+)"/.exec(style)?.[1];
+  assert.ok(surface && surface.includes("border") && surface.includes("bg-hover/40"));
+  for (const name of ["chipStatic", "chipAction", "chipLink"]) assert.ok(style.includes(`export const ${name} =`), name);
+  assert.equal([...style.matchAll(/\$\{surface\}/g)].length >= 2, true, "chips and the link share one surface");
+  assert.match(read("components/ui/copy-chip.tsx"), /className=\{chipAction\}/);
+  // Both ID chips are shown, and the Zone ID number is never printed (only whether it is set).
+  assert.match(settings, /Zone ID:/);
+  assert.doesNotMatch(settings, /\{profile\.zoneId\}/);
+  assert.match(settings, /Set \(private\)/);
+  assert.match(settings, /triggerClassName=\{editButton\}/);
+});
+
+test("profile photos open full screen, on the profile page and in Settings, for your own and other people's", () => {
+  const viewer = read("components/ui/avatar-viewer.tsx");
+  assert.match(viewer, /if \(!src\) return <Avatar/, "no photo, nothing to open");
+  assert.match(viewer, /<button[^>]*\stype="button"/);
+  assert.match(viewer, /aria-label=\{`View \$\{name\}'s profile photo`\}/);
+  assert.match(viewer, /<ImageLightbox\s+src=\{src\}\s+alt=\{`\$\{name\}'s profile photo`\}\s+round\s+onClose=/);
+  assert.match(viewer, /trigger\.current\?\.focus\(\)/, "focus goes back to the photo");
+  // ProfileView renders for everyone's profile, own or not, so one change covers both.
+  assert.match(read("components/profile/profile-view.tsx"), /<AvatarViewer src=\{profile\.avatarUrl\} name=\{profile\.displayName\} size=\{80\}/);
+  assert.match(read("components/settings/public-profile-section.tsx"), /<AvatarViewer src=\{profile\.avatarUrl\}/);
+  const box = read("components/ui/image-lightbox.tsx");
+  assert.match(box, /round \? "left-3" : "right-3"/);
+  assert.match(box, /rounded-full object-cover/);
+  assert.match(box, /onCancel=/, "Escape closes it");
 });
