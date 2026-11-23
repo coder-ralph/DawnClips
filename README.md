@@ -124,6 +124,7 @@ npm run build
 - Unlisted clips are not readable through a table select. Playback uses `authorize_clip_playback`, which only the service role can call.
 - Engagement counters cannot be updated by a normal client update.
 - The service-role client must not also forward the user's access token.
+- Link preview cards in comments are made by the server (`/api/link-preview`, `/api/link-preview/image`). Both need a signed-in user and are rate limited. `lib/link-preview.ts` only contacts public addresses (checked at connection time, redirects included), ports 80/443, with size and time caps. Pictures are re-served from DawnClips so a linked site never sees who viewed it. Do not call another site's address from the browser or relax these checks.
 
 ## Not in this phase
 

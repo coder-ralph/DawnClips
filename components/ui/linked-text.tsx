@@ -3,8 +3,8 @@ import { blockedReasonText, linkify } from "@/lib/linkify";
 
 /**
  * Shows a piece of user text with its web addresses as clickable links. It returns plain inline content (no wrapper),
- * so the paragraph around it keeps its own spacing, line breaks and colours. No preview, thumbnail or embed is ever
- * made. An address that is on the block list or looks deceptive stays plain text with a short note.
+ * so the paragraph around it keeps its own spacing, line breaks and colours. It never makes a preview, thumbnail or
+ * embed itself (a comment's preview card is a separate component, made through the server). An address that is on the block list or looks deceptive stays plain text with a short note.
  */
 export function LinkedText({ text }: { text: string }) {
   return (

@@ -44,3 +44,14 @@ export function visibleComments<T extends TreeComment>(comments: T[]) {
   }
   return comments.filter((item) => !hidden.has(item.id));
 }
+
+/** How many replies sit beneath a comment, at every depth (the comment itself is not counted). */
+export function replyCount(comments: TreeComment[], rootId: string) {
+  return Math.max(0, subtreeIds(comments, rootId).size - 1);
+}
+
+/** The text of the button that opens or closes a comment's replies: "View 1 reply", "View 51 replies", "Hide replies". */
+export function replyToggleLabel(count: number, expanded: boolean) {
+  if (expanded) return "Hide replies";
+  return count === 1 ? "View 1 reply" : `View ${count.toLocaleString("en-US")} replies`;
+}
