@@ -576,6 +576,12 @@
     pointer-events: none;
   }
 
+  /* The "View N replies" / "Hide replies" row: the same elbow, ending at the middle of its text instead of an avatar. */
+  .thread-toggle {
+    --thread-curve: 20px; /* top padding (4px) + half of the 32px button */
+    padding-top: 4px;
+  }
+
   .thread-reply:not(:last-child)::after {
     content: "";
     position: absolute;

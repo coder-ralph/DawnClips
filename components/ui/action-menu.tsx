@@ -26,6 +26,7 @@ export type MenuItem = {
  */
 export function ActionMenu({
   label,
+  title,
   items,
   children,
   align = "end",
@@ -34,6 +35,8 @@ export function ActionMenu({
   buttonClassName,
 }: {
   label: string;
+  /** Optional hover tooltip for the button (the label is still what screen readers announce). */
+  title?: string;
   items: MenuItem[];
   children: React.ReactNode;
   align?: "start" | "end";
@@ -91,6 +94,7 @@ export function ActionMenu({
         ref={buttonRef}
         type="button"
         aria-label={label}
+        title={title}
         aria-haspopup="menu"
         aria-expanded={open}
         aria-controls={open ? id : undefined}
@@ -149,6 +153,9 @@ export function ActionMenu({
                 tabIndex={-1}
                 onClick={() => {
                   setOpen(false);
+                  // The item is about to leave the page, so focus goes back to the button first; a dialog or an edit
+                  // box opened by the item then returns focus to a real element, not to the page body.
+                  buttonRef.current?.focus();
                   item.onSelect?.();
                 }}
                 className={itemClass(item.danger)}
