@@ -4,6 +4,7 @@ import { Bell, Compass, Home, Plus, User } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { isActivePath } from "@/components/layout/sidebar-nav";
+import { useUnreadCount } from "@/lib/unread-store";
 import { openUploadModal } from "@/lib/ui-events";
 import { cn } from "@/lib/utils";
 
@@ -17,11 +18,12 @@ export function MobileNav({
   unread: number;
 }) {
   const pathname = usePathname();
+  const unreadNow = useUnreadCount(unread);
   const items = [
     { href: "/", label: "Home", icon: Home },
     { href: "/explore", label: "Explore", icon: Compass },
     { href: signedIn ? "/upload" : "/sign-in", label: "New clip", icon: Plus, primary: true },
-    { href: "/notifications", label: "Alerts", icon: Bell, badge: unread },
+    { href: "/notifications", label: "Alerts", icon: Bell, badge: unreadNow },
     {
       href: signedIn ? (profileHref ?? "/settings") : "/sign-in",
       label: signedIn ? "Profile" : "Log in",

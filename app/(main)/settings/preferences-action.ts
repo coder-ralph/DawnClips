@@ -50,7 +50,6 @@ export async function updatePreferences(_state: { status: string; message?: stri
     notify_comments: flagValue(input.notifyComments),
     notify_replies: flagValue(input.notifyReplies),
     notify_follows: flagValue(input.notifyFollows),
-    web_push_enabled: false,
   }).eq("profile_id", profile.profile.id);
   if (updated.error) return { status: "error", message: "Could not save settings." };
 

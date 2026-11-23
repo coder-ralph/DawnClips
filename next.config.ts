@@ -24,6 +24,15 @@ const nextConfig: NextConfig = {
         headers: [...common, { key: "X-Frame-Options", value: "DENY" }],
       },
       {
+        // The service worker must always be fetched fresh, or a fixed worker could take a day to reach people.
+        source: "/sw.js",
+        headers: [
+          { key: "Content-Type", value: "application/javascript; charset=utf-8" },
+          { key: "Cache-Control", value: "no-cache, no-store, must-revalidate" },
+          { key: "Service-Worker-Allowed", value: "/" },
+        ],
+      },
+      {
         // /embed/[id] is meant to be placed in an iframe on other sites (public clips only).
         source: "/embed/:id",
         headers: [...common, { key: "Content-Security-Policy", value: "frame-ancestors *" }],

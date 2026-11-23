@@ -3,6 +3,7 @@
 import { Bell, Bookmark, Compass, Home, User } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { useUnreadCount } from "@/lib/unread-store";
 import { cn } from "@/lib/utils";
 
 type Props = {
@@ -17,12 +18,13 @@ export function isActivePath(pathname: string, href: string) {
 
 export function SidebarNav({ signedIn, profileHref, unread }: Props) {
   const pathname = usePathname();
+  const unreadNow = useUnreadCount(unread);
   const items = [
     { href: "/", label: "Home", icon: Home },
     { href: "/explore", label: "Explore", icon: Compass },
     ...(signedIn
       ? [
-          { href: "/notifications", label: "Notifications", icon: Bell, badge: unread },
+          { href: "/notifications", label: "Notifications", icon: Bell, badge: unreadNow },
           { href: "/saved", label: "Saved", icon: Bookmark },
           { href: profileHref ?? "/settings", label: "Profile", icon: User },
         ]

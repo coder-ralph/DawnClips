@@ -3,7 +3,10 @@ import { auth } from "@clerk/nextjs/server";
 import { redirect } from "next/navigation";
 import { PublicProfileSection } from "@/components/settings/public-profile-section";
 import { RelationshipLinks } from "@/components/settings/relationship-links";
-import { SecuritySection } from "@/components/settings/security-section";
+import { AccountSecurity } from "@/components/settings/account-security";
+import { SaveStatusNote } from "@/components/settings/save-status";
+import { SettingsPills, SettingsSideNav } from "@/components/settings/settings-nav";
+import { SettingsSection } from "@/components/settings/settings-section";
 import { Suspense } from "react";
 import { DeleteAccount } from "@/components/settings/delete-account";
 import { PreferencesForm } from "@/components/settings/preferences-form";
@@ -11,8 +14,8 @@ import { Users } from "lucide-react";
 import { EmptyState } from "@/components/ui/empty-state";
 import { PageContainer, PageHeader } from "@/components/ui/page-container";
 import { siteConfig } from "@/config/site";
-import { normalizeLanguage } from "@/lib/i18n";
-import { currentClerkUser, ensureCurrentProfile } from "@/lib/profile";
+import { normalizeLanguage, translate } from "@/lib/i18n";
+import { ensureCurrentProfile } from "@/lib/profile";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
 
 export const metadata: Metadata = {
@@ -20,58 +23,79 @@ export const metadata: Metadata = {
   robots: { index: false, follow: false },
 };
 
+function SettingsHeader() {
+  return <PageHeader title="Settings" actions={<SaveStatusNote />} />;
+}
+
 async function SettingsContent() {
   await auth.protect();
-  // currentClerkUser is null for a deleted account and shares one Clerk lookup with ensureCurrentProfile.
-  const [sync, user] = await Promise.all([ensureCurrentProfile(), currentClerkUser().catch(() => null)]);
+  const sync = await ensureCurrentProfile();
   // The session outlived the account (it was just deleted): there is no settings page for it. The confirmation page
   // shows itself only when a deletion just succeeded in this browser, and otherwise sends the person home.
   if (sync.status === "signed_out") redirect("/account-deleted");
 
+  const language = sync.status === "ready" ? normalizeLanguage(sync.profile.language) : "en";
+  // The section names follow the person's language where the page already had translations for them.
+  const labels = {
+    appearance: translate(language, "appearance"),
+    privacy: translate(language, "privacy"),
+    playback: translate(language, "playback"),
+    notifications: translate(language, "notifications"),
+  };
+
   return (
-    <>
-      {sync.status === "ready" ? (
-        <>
-          <PublicProfileSection profile={sync.profile} />
-          <SecuritySection
-            email={user?.primaryEmailAddress?.emailAddress ?? null}
-            verified={user?.primaryEmailAddress?.verification?.status === "verified"}
-          />
-          <RelationshipLinks />
-          <SettingsForms profileId={sync.profile.id} language={normalizeLanguage(sync.profile.language)} />
-        </>
-      ) : (
-        <>
-          <SecuritySection
-            email={user?.primaryEmailAddress?.emailAddress ?? null}
-            verified={user?.primaryEmailAddress?.verification?.status === "verified"}
-          />
-          <EmptyState
-            icon={Users}
-            title={sync.status === "unconfigured" ? "Supabase is not configured" : "Profile unavailable"}
-            body={
-              sync.status === "error"
-                ? sync.message
-                : sync.status === "pending_deletion"
-                  ? "This account is pending deletion."
-                  : "Add Supabase credentials and apply schema.sql before editing a profile."
-            }
-          />
-        </>
-      )}
-      <p className="border-t px-4 py-6 text-xs leading-5 text-muted md:px-5">{siteConfig.disclaimer}</p>
-    </>
+    <div className="mx-auto flex w-full justify-center gap-8 xl:px-6">
+      <aside className="sticky top-0 hidden h-dvh w-[200px] shrink-0 py-5 lg:block">
+        <SettingsSideNav labels={labels} />
+      </aside>
+      <div className="min-h-dvh w-full max-w-[600px] min-w-0 md:border-x">
+        <SettingsHeader />
+        <SettingsPills labels={labels} />
+        {sync.status === "ready" ? (
+          <>
+            <PublicProfileSection profile={sync.profile} />
+            <SettingsSection id="security" title="Sign-in & security" description="Manage how you sign in to DawnClips and where you are signed in.">
+              <AccountSecurity />
+            </SettingsSection>
+            <RelationshipLinks />
+            <SettingsForms profileId={sync.profile.id} language={language} />
+          </>
+        ) : (
+          <>
+            <SettingsSection id="security" title="Sign-in & security" description="Manage how you sign in to DawnClips and where you are signed in.">
+              <AccountSecurity />
+            </SettingsSection>
+            <EmptyState
+              icon={Users}
+              title={sync.status === "unconfigured" ? "Supabase is not configured" : "Profile unavailable"}
+              body={
+                sync.status === "error"
+                  ? sync.message
+                  : sync.status === "pending_deletion"
+                    ? "This account is pending deletion."
+                    : "Add Supabase credentials and apply schema.sql before editing a profile."
+              }
+            />
+          </>
+        )}
+        <p className="px-4 py-6 text-xs leading-5 text-muted md:px-5">{siteConfig.disclaimer}</p>
+      </div>
+    </div>
   );
 }
 
 export default function SettingsPage() {
   return (
-    <PageContainer>
-      <PageHeader title="Settings" />
-      <Suspense fallback={<div className="space-y-4 p-4"><div className="skeleton h-24 rounded-xl" /><div className="skeleton h-24 rounded-xl" /></div>}>
-        <SettingsContent />
-      </Suspense>
-    </PageContainer>
+    <Suspense
+      fallback={
+        <PageContainer>
+          <PageHeader title="Settings" />
+          <div className="space-y-4 p-4" role="status" aria-label="Loading settings"><div className="skeleton h-24 rounded-xl" /><div className="skeleton h-24 rounded-xl" /></div>
+        </PageContainer>
+      }
+    >
+      <SettingsContent />
+    </Suspense>
   );
 }
 

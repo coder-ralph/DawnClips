@@ -11,6 +11,7 @@ import { EmptyState } from "@/components/ui/empty-state";
 import { ActionMenu } from "@/components/ui/action-menu";
 import { PageHeader } from "@/components/ui/page-container";
 import { OpenUploadButton } from "@/components/upload/open-upload-button";
+import { appendUnique } from "@/lib/feed-merge";
 import { CLIP_PUBLISHED_EVENT } from "@/lib/ui-events";
 import type { FeedClip, FeedName } from "@/types/clips";
 
@@ -62,7 +63,8 @@ export function Feed({
       }
       const body = (await response.json()) as { clips: FeedClip[]; nextCursor: string | null };
       if (controller.signal.aborted) return;
-      setClips((current) => (replace ? body.clips : [...current, ...body.clips]));
+      // A page can repeat a clip already shown; drop the repeat and keep the order (see lib/feed-merge.ts).
+      setClips((current) => (replace ? appendUnique([], body.clips) : appendUnique(current, body.clips)));
       setCursor(body.nextCursor);
       if (replace) setActiveId(null);
     } catch (caught) {

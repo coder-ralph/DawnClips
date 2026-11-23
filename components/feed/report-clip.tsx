@@ -1,9 +1,10 @@
 "use client";
 
-import { useState } from "react";
+import { useId, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { Field, inputClass } from "@/components/ui/field";
+import { SelectMenu } from "@/components/ui/select-menu";
 import { useToast } from "@/components/ui/toast";
 import { apiErrorMessage } from "@/lib/api-client";
 
@@ -32,6 +33,8 @@ export function ReportDialog({
   noun?: string;
 }) {
   const toast = useToast();
+  const reasonId = useId();
+  const reasonLabelId = useId();
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
 
@@ -65,13 +68,12 @@ export function ReportDialog({
   return (
     <Dialog open={open} onClose={onClose} title={`Report this ${noun ?? targetType}`} description="Tell us what is wrong. Reports are reviewed by moderators.">
       <form action={submit} className="space-y-4">
-        <Field label="Reason">
-          <select name="reason" defaultValue="spam" className={inputClass}>
-            {reasons.map(([value, label]) => (
-              <option key={value} value={value}>{label}</option>
-            ))}
-          </select>
-        </Field>
+        <div>
+          <label id={reasonLabelId} htmlFor={reasonId} className="block text-sm font-medium text-foreground">Reason</label>
+          <div className="mt-1.5">
+            <SelectMenu id={reasonId} labelledBy={reasonLabelId} name="reason" defaultValue="spam" options={reasons.map(([value, label]) => ({ value, label }))} />
+          </div>
+        </div>
         <Field label="Details (optional)">
           <textarea name="description" maxLength={1000} rows={3} className={inputClass} />
         </Field>

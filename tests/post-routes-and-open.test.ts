@@ -92,9 +92,10 @@ test("withLoadedCover keeps the feed's already-loaded URL only for the same, sti
   assert.equal(withLoadedCover(images, getViewerSeed(id))[0].url, images[0].url);
 });
 
-test("seeded skeleton: spinner is delayed and the seed is read for both address styles", () => {
+test("seeded skeleton: no spinner, can be closed, and the seed is read for both address styles", () => {
   const skeleton = read("components/clip/clip-viewer-skeleton.tsx");
-  assert.match(skeleton, /spinnerDelayMs/);
+  assert.doesNotMatch(skeleton, /Loader2|animate-spin|spinnerDelayMs/, "opening a post never shows a spinner");
   assert.match(skeleton, /viewerIdFromPath/);
-  assert.match(skeleton, /\{slow \?/);
+  assert.match(skeleton, /router\.back\(\)/, "a slow load can be closed");
+  assert.match(skeleton, /"Escape"/);
 });
