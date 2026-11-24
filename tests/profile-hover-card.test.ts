@@ -65,7 +65,8 @@ test("names and avatars open the card in the feed, the viewer header and the com
   const viewer = strip(read("components/clip/clip-viewer.tsx"));
   assert.equal((viewer.match(/<ProfileHoverLink/g) ?? []).length, 2);
   const comments = strip(read("components/social/comment-section.tsx"));
-  assert.equal((comments.match(/<ProfileHoverLink/g) ?? []).length, 2);
+  // The avatar, the name, and the @name that starts a reply to another reply.
+  assert.equal((comments.match(/<ProfileHoverLink/g) ?? []).length, 3);
   // Their destinations are unchanged.
   assert.match(feed, /<ProfileHoverLink username=\{clip\.username\} href=\{profileHref\}/);
   assert.match(viewer, /href=\{`\/profile\/\$\{clip\.username\}`\}/);

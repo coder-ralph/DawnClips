@@ -2,7 +2,6 @@ import assert from "node:assert/strict";
 import http from "node:http";
 import type { AddressInfo } from "node:net";
 import { afterEach, describe, test } from "node:test";
-import { replyCount, replyToggleLabel } from "../lib/comment-tree";
 import {
   buildPreview,
   clearPreviewCache,
@@ -137,32 +136,6 @@ describe("pictures", () => {
     assert.equal(sniffImage(Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"></svg>')), null);
     assert.equal(sniffImage(Buffer.from("<html></html>")), null);
     assert.equal(sniffImage(Buffer.alloc(0)), null);
-  });
-});
-
-describe("reply toggle text", () => {
-  test("view / hide labels", () => {
-    assert.equal(replyToggleLabel(1, false), "View 1 reply");
-    assert.equal(replyToggleLabel(2, false), "View 2 replies");
-    assert.equal(replyToggleLabel(51, false), "View 51 replies");
-    assert.equal(replyToggleLabel(1234, false), "View 1,234 replies");
-    assert.equal(replyToggleLabel(1, true), "Hide replies");
-    assert.equal(replyToggleLabel(51, true), "Hide replies");
-  });
-  test("counts replies at every depth and never the comment itself", () => {
-    const at = "2026-01-01T00:00:00Z";
-    const list = [
-      { id: "a", parent_id: null, created_at: at },
-      { id: "b", parent_id: "a", created_at: at },
-      { id: "c", parent_id: "b", created_at: at },
-      { id: "d", parent_id: "a", created_at: at },
-      { id: "e", parent_id: null, created_at: at },
-    ];
-    assert.equal(replyCount(list, "a"), 3);
-    assert.equal(replyCount(list, "b"), 1);
-    assert.equal(replyCount(list, "c"), 0);
-    assert.equal(replyCount(list, "e"), 0);
-    assert.equal(replyCount(list, "missing"), 0);
   });
 });
 

@@ -1,7 +1,7 @@
 "use client";
 
 import { useAuth } from "@clerk/nextjs";
-import { Flag, Heart, ImageOff, MessageCircle, MoreHorizontal, Pencil, Trash2 } from "lucide-react";
+import { Eye, EyeOff, Flag, Heart, ImageOff, MessageCircle, MoreHorizontal, Pencil, Trash2 } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useId, useRef, useState } from "react";
 import { ReportDialog } from "@/components/feed/report-clip";
@@ -19,11 +19,12 @@ import { RelativeTime } from "@/components/ui/relative-time";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useToast } from "@/components/ui/toast";
 import { commentLikeLabel } from "@/lib/a11y-labels";
+import { browserStorage, readHidden, withHidden, writeHidden } from "@/lib/hidden-comments";
 import { apiErrorMessage } from "@/lib/api-client";
 import { withLike, withLikeDefaults, withLikeState } from "@/lib/comment-likes";
 import { commentImagePrepare, prepareImage, type PreparedImage } from "@/lib/image-prepare";
 import { isRetryableCommentFailure } from "@/lib/media";
-import { removeSubtree, replyCount, replyToggleLabel, restoreComments, subtreeIds, visibleComments } from "@/lib/comment-tree";
+import { nextRevealCount, removeSubtree, replyToggleLabel, restoreComments, subtreeIds, threadReplies, threadRootId, visibleComments } from "@/lib/comment-tree";
 import { cn } from "@/lib/utils";
 import { formatCount } from "@/lib/video";
 
@@ -50,7 +51,6 @@ type Attachment = CommentAttachment & { token: number; mediaId?: string; width: 
 export type CommentViewer = { username: string; displayName: string; avatarUrl: string | null };
 
 const MAX_LENGTH = 500;
-const MAX_DEPTH = 4;
 
 export function CommentSection({
   clipId,
@@ -62,7 +62,7 @@ export function CommentSection({
   viewer: CommentViewer | null;
 }) {
   const toast = useToast();
-  const { isSignedIn } = useAuth();
+  const { isSignedIn, userId } = useAuth();
   const [comments, setComments] = useState<Comment[]>([]);
   const [count, setCount] = useState(initialCount);
   const [content, setContent] = useState("");
@@ -72,8 +72,12 @@ export function CommentSection({
   const [draft, setDraft] = useState("");
   const [deleting, setDeleting] = useState<string | null>(null);
   const [reporting, setReporting] = useState<string | null>(null);
-  // Comments whose replies are open. Replies start hidden behind "View N replies".
-  const [expanded, setExpanded] = useState<Set<string>>(() => new Set());
+  // How many replies are showing under each top-level comment. Replies start hidden behind "View N replies", and each
+  // "Show more replies" adds one more page.
+  const [shown, setShown] = useState<Record<string, number>>({});
+  // Comments this person chose to hide (kept on this device), and the newest comment, which is scrolled into view.
+  const [hiddenIds, setHiddenIds] = useState<string[]>([]);
+  const [justAdded, setJustAdded] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState(false);
   const [pending, setPending] = useState(false);
@@ -114,6 +118,18 @@ export function CommentSection({
   useEffect(() => {
     attachmentsRef.current = attachments;
   }, [attachments]);
+
+  // Read after mount (the server cannot see browser storage) and again if a different account signs in.
+  useEffect(() => {
+    setHiddenIds(userId ? readHidden(browserStorage(), userId) : []);
+  }, [userId]);
+
+  // The comment list scrolls on its own, so a comment just posted is brought into view inside it.
+  useEffect(() => {
+    if (!justAdded) return;
+    document.querySelector(`[data-comment-id="${justAdded}"]`)?.scrollIntoView({ block: "nearest" });
+    setJustAdded(null);
+  }, [justAdded, comments]);
 
   // When the viewer is closed (it is kept alive, hidden, so state would otherwise outlive it) or leaves the page, a photo
   // that was uploaded but not posted is deleted from storage and forgotten: nothing is left behind in R2, and a reopened
@@ -249,8 +265,10 @@ export function CommentSection({
       media: attached?.mediaId ? { id: attached.mediaId, width: attached.width, height: attached.height, url: attached.previewUrl } : null,
     };
     setComments((current) => [...current, optimistic]);
-    // A reply the person just wrote must be in view, so the replies above it open.
-    if (parentId) setExpanded((current) => (current.has(parentId) ? current : new Set(current).add(parentId)));
+    setJustAdded(tempId);
+    // A reply the person just wrote must be in view, so the whole conversation it joins opens.
+    const rootId = parentId ? threadRootId(comments, parentId) : null;
+    if (rootId) setShown((current) => ({ ...current, [rootId]: Infinity }));
     setCount((value) => value + 1);
     setPending(true);
     try {
@@ -393,70 +411,117 @@ export function CommentSection({
     }
   }
 
-  function setRepliesOpen(id: string, open: boolean) {
-    setExpanded((current) => {
-      const next = new Set(current);
-      if (open) next.add(id);
-      else next.delete(id);
-      return next;
-    });
-    if (open) return;
-    // Hiding the replies removes any reply box or edit box inside them, so those are closed properly (an unposted photo
-    // is released) rather than left behind out of sight.
-    const inside = subtreeIds(comments, id);
-    inside.delete(id);
-    if (replyTo && inside.has(replyTo)) {
-      dropAttachment(`reply-${replyTo}`, { deleteUpload: true });
-      setAttachmentError(`reply-${replyTo}`, "");
+  function setHidden(id: string, hide: boolean) {
+    if (!userId) return;
+    const next = withHidden(hiddenIds, id, hide);
+    setHiddenIds(next);
+    writeHidden(browserStorage(), userId, next);
+    if (hide && replyTo === id) {
+      dropAttachment(`reply-${id}`, { deleteUpload: true });
+      setAttachmentError(`reply-${id}`, "");
       setReplyTo(null);
       setReplyText("");
     }
-    if (editing && inside.has(editing)) setEditing(null);
+    // The menu button is replaced by the one in the other state, so keyboard focus is moved onto it.
+    requestAnimationFrame(() => document.querySelector<HTMLElement>(`[data-comment-menu="${id}"] button`)?.focus());
+  }
+
+  // Shows the next page of replies under a top-level comment and moves keyboard focus to the first one that appeared.
+  function showReplies(rootId: string, thread: Comment[]) {
+    const before = Math.min(shown[rootId] ?? 0, thread.length);
+    const next = nextRevealCount(before, thread.length);
+    setShown((current) => ({ ...current, [rootId]: next }));
+    const firstNew = thread[before]?.id;
+    if (firstNew) requestAnimationFrame(() => document.querySelector<HTMLElement>(`[data-comment-id="${firstNew}"] button`)?.focus());
   }
 
   const deletingReplies = deleting ? Math.max(0, subtreeIds(comments, deleting).size - 1) : 0;
-  const repliesOf = (parentId: string) => comments.filter((item) => item.parent_id === parentId);
   const roots = comments.filter((item) => !item.parent_id);
+  const byId = new Map(comments.map((item) => [item.id, item]));
 
   function renderComment(comment: Comment, depth: number) {
-    const replies = depth < MAX_DEPTH ? repliesOf(comment.id) : [];
+    // Every reply to a top-level comment, at any depth, is in one flat list under it (oldest first); replies themselves
+    // have no list of their own.
+    const thread = depth === 0 ? threadReplies(comments, comment.id) : [];
+    const visible = thread.slice(0, shown[comment.id] ?? 0);
+    const hasThread = thread.length > 0;
     const canAct = !comment.id.startsWith("temp-");
-    const hasThread = replies.length > 0;
-    const open = expanded.has(comment.id);
-    const total = replyCount(comments, comment.id);
-    // Distance from a reply's left edge back to the middle of this comment's avatar (half the avatar plus the gap).
     const avatar = depth === 0 ? 36 : 28;
+    // A reply to another reply starts with that person's @name, because it sits in the same list as the reply it answers.
+    const answered = depth > 0 && comment.parent_id ? byId.get(comment.parent_id) : undefined;
+    const mention = answered?.parent_id ? answered : null;
+    // Only other people's comments can be hidden, and only by a signed-in viewer (the choice is kept per account).
+    const isHidden = Boolean(isSignedIn) && !comment.is_own && hiddenIds.includes(comment.id);
+    const menuButtonClass = "flex h-8 w-8 items-center justify-center rounded-full text-muted hover:bg-hover hover:text-foreground focus-visible:outline-2 focus-visible:outline-accent-text";
     return (
-      <li key={comment.id} className={cn(depth > 0 && "thread-reply")}>
+      <li key={comment.id} data-comment-id={comment.id} className={cn(depth > 0 && "thread-reply")}>
         <div className={cn("flex gap-3", depth === 0 ? "px-4 pt-3 md:px-5" : "pt-3", depth === 0 && !hasThread && "pb-3")}>
           <div className="flex flex-col items-center">
             <ProfileHoverLink username={comment.username} href={`/profile/${comment.username}`} tabIndex={-1} aria-hidden="true" className="rounded-full">
               <Avatar src={comment.avatar_url} name={comment.display_name} size={avatar} />
             </ProfileHoverLink>
-            {replies.length > 0 || replyTo === comment.id ? <span className="mt-2 w-0.5 flex-1 rounded-full bg-line" /> : null}
+            {hasThread || replyTo === comment.id ? <span className="mt-2 w-0.5 flex-1 rounded-full bg-line" /> : null}
           </div>
           <div className="min-w-0 flex-1">
-            <div className="flex items-start justify-between gap-2">
-              <p className="min-w-0 text-sm leading-5">
-                <ProfileHoverLink username={comment.username} href={`/profile/${comment.username}`} className="font-semibold hover:underline">{comment.display_name}</ProfileHoverLink>
-                <span className="text-muted"> · <RelativeTime value={comment.created_at} />{comment.edited_at ? " · Edited" : ""}</span>
-              </p>
-              {canAct && comment.is_own && editing !== comment.id ? (
-                <ActionMenu
-                  label="Comment options"
-                  title="Edit or delete this"
-                  items={[
-                    { label: "Edit", icon: Pencil, onSelect: () => { setEditing(comment.id); setDraft(comment.content ?? ""); } },
-                    { label: "Delete", icon: Trash2, danger: true, onSelect: () => setDeleting(comment.id) },
-                  ]}
-                  className="shrink-0"
-                  buttonClassName={cn("-mt-1.5 flex h-8 w-8 items-center justify-center rounded-full text-muted hover:bg-hover hover:text-foreground focus-visible:outline-2 focus-visible:outline-accent-text", depth === 0 && "-mr-1.5")}
-                >
-                  <MoreHorizontal aria-hidden="true" className="h-5 w-5" />
-                </ActionMenu>
-              ) : null}
-            </div>
-            {editing === comment.id ? (
+            {isHidden ? (
+              <div className="flex items-center gap-1">
+                <p className="rounded-full bg-card px-3 py-1.5 text-sm text-muted">This comment was hidden.</p>
+                <span data-comment-menu={comment.id} className="shrink-0">
+                  <ActionMenu
+                    floating
+                    label="Comment options"
+                    title="Unhide and report"
+                    items={[
+                      { label: "Unhide comment", icon: Eye, onSelect: () => setHidden(comment.id, false) },
+                      { label: "Report comment", icon: Flag, onSelect: () => setReporting(comment.id) },
+                    ]}
+                    buttonClassName={menuButtonClass}
+                  >
+                    <MoreHorizontal aria-hidden="true" className="h-5 w-5" />
+                  </ActionMenu>
+                </span>
+              </div>
+            ) : (
+              <div className="flex items-start justify-between gap-2">
+                <p className="min-w-0 text-sm leading-5">
+                  <ProfileHoverLink username={comment.username} href={`/profile/${comment.username}`} className="font-semibold hover:underline">{comment.display_name}</ProfileHoverLink>
+                  <span className="text-muted"> · <RelativeTime value={comment.created_at} />{comment.edited_at ? " · Edited" : ""}</span>
+                </p>
+                {canAct && comment.is_own && editing !== comment.id ? (
+                  <span data-comment-menu={comment.id} className="shrink-0">
+                    <ActionMenu
+                      floating
+                      label="Comment options"
+                      title="Edit or delete this"
+                      items={[
+                        { label: "Edit", icon: Pencil, onSelect: () => { setEditing(comment.id); setDraft(comment.content ?? ""); } },
+                        { label: "Delete", icon: Trash2, danger: true, onSelect: () => setDeleting(comment.id) },
+                      ]}
+                      buttonClassName={cn(menuButtonClass, "-mt-1.5", depth === 0 && "-mr-1.5")}
+                    >
+                      <MoreHorizontal aria-hidden="true" className="h-5 w-5" />
+                    </ActionMenu>
+                  </span>
+                ) : null}
+                {canAct && !comment.is_own && isSignedIn ? (
+                  <span data-comment-menu={comment.id} className="shrink-0">
+                    <ActionMenu
+                      floating
+                      label="Comment options"
+                      title="Hide and report"
+                      items={[
+                        { label: "Hide comment", icon: EyeOff, onSelect: () => setHidden(comment.id, true) },
+                        { label: "Report comment", icon: Flag, onSelect: () => setReporting(comment.id) },
+                      ]}
+                      buttonClassName={cn(menuButtonClass, "-mt-1.5", depth === 0 && "-mr-1.5")}
+                    >
+                      <MoreHorizontal aria-hidden="true" className="h-5 w-5" />
+                    </ActionMenu>
+                  </span>
+                ) : null}
+              </div>
+            )}
+            {isHidden ? null : editing === comment.id ? (
               <form action={() => void saveEdit(comment.id)} className="mt-2 space-y-2">
                 <textarea
                   value={draft}
@@ -475,7 +540,16 @@ export function CommentSection({
               </form>
             ) : (
               <>
-                {comment.content ? <p className="mt-0.5 whitespace-pre-wrap break-words text-[15px] leading-6"><LinkedText text={comment.content} /></p> : null}
+                {comment.content || mention ? (
+                  <p className="mt-0.5 whitespace-pre-wrap break-words text-[15px] leading-6">
+                    {mention ? (
+                      <>
+                        <ProfileHoverLink username={mention.username} href={`/profile/${mention.username}`} className="font-semibold text-accent-text hover:underline">@{mention.username}</ProfileHoverLink>{" "}
+                      </>
+                    ) : null}
+                    {comment.content ? <LinkedText text={comment.content} /> : null}
+                  </p>
+                ) : null}
                 {comment.media ? (
                   brokenImages[comment.media.id] ? (
                     <p className="mt-1.5 inline-flex items-center gap-1.5 rounded-xl bg-card px-3 py-2 text-xs text-muted">
@@ -505,7 +579,7 @@ export function CommentSection({
                 <LinkPreviewCard text={comment.content} enabled={Boolean(isSignedIn)} />
               </>
             )}
-            {canAct && editing !== comment.id ? (
+            {canAct && editing !== comment.id && !isHidden ? (
               <div className="-ml-2 mt-0.5 flex flex-wrap items-center text-xs">
                 <button
                   type="button"
@@ -522,14 +596,9 @@ export function CommentSection({
                   />
                   {comment.likes_count > 0 ? <span id={`${countIdBase}-${comment.id}`}>{formatCount(comment.likes_count)}</span> : null}
                 </button>
-                {isSignedIn && depth < MAX_DEPTH ? (
+                {isSignedIn ? (
                   <button type="button" onClick={() => { dropAttachment(`reply-${replyTo ?? ""}`, { deleteUpload: true }); setReplyTo(replyTo === comment.id ? null : comment.id); setReplyText(""); }} className="action-btn">
                     <MessageCircle aria-hidden="true" className="h-4 w-4" /> Reply
-                  </button>
-                ) : null}
-                {!comment.is_own && isSignedIn ? (
-                  <button type="button" onClick={() => setReporting(comment.id)} className="action-btn">
-                    <Flag aria-hidden="true" className="h-4 w-4" /> Report
                   </button>
                 ) : null}
               </div>
@@ -563,23 +632,20 @@ export function CommentSection({
           </div>
         </div>
         {hasThread ? (
-          <ul
-            id={`${countIdBase}-replies-${comment.id}`}
-            className={cn("thread-replies", depth === 0 ? "pb-3 pl-[calc(1rem+48px)] md:pl-[calc(1.25rem+48px)]" : "pl-10")}
-            style={{ "--thread-x": `${avatar / 2 + 12}px` } as React.CSSProperties}
-          >
-            <li className="thread-reply thread-toggle">
-              <button
-                type="button"
-                aria-expanded={open}
-                aria-controls={`${countIdBase}-replies-${comment.id}`}
-                onClick={() => setRepliesOpen(comment.id, !open)}
-                className="-ml-1 inline-flex min-h-8 items-center rounded-md px-1 text-[13px] font-semibold text-muted hover:text-foreground hover:underline focus-visible:outline-2 focus-visible:outline-accent-text"
-              >
-                {replyToggleLabel(total, open)}
-              </button>
-            </li>
-            {open ? replies.map((item) => renderComment(item, depth + 1)) : null}
+          <ul className="thread-replies pb-3 pl-[calc(1rem+36px)] md:pl-[calc(1.25rem+36px)]">
+            {visible.map((item) => renderComment(item, 1))}
+            {visible.length < thread.length ? (
+              <li key="more" className="thread-reply thread-toggle">
+                <button
+                  type="button"
+                  onClick={() => showReplies(comment.id, thread)}
+                  className="-ml-1 inline-flex min-h-8 items-center rounded-md px-1 text-[13px] font-semibold text-muted hover:text-foreground hover:underline focus-visible:outline-2 focus-visible:outline-accent-text"
+                >
+                  {visible.length === 0 ? replyToggleLabel(thread.length) : "Show more replies"}
+                  {visible.length > 0 ? <span className="sr-only">, {thread.length - visible.length} not shown yet</span> : null}
+                </button>
+              </li>
+            ) : null}
           </ul>
         ) : null}
       </li>
@@ -623,31 +689,34 @@ export function CommentSection({
         </div>
       )}
 
-      {loading ? (
-        <div className="space-y-4 px-4 py-3 md:px-5" role="status" aria-label="Loading comments">
-          {[0, 1, 2].map((key) => (
-            <div key={key} className="flex gap-3">
-              <Skeleton className="h-9 w-9 rounded-full" />
-              <div className="flex-1 space-y-2">
-                <Skeleton className="h-3.5 w-32" />
-                <Skeleton className="h-4 w-3/4" />
+      {/* The list scrolls on its own, so a long conversation never pushes "More clips" out of reach. */}
+      <div className="comment-scroll max-h-[min(34rem,60dvh)] overflow-y-auto">
+        {loading ? (
+          <div className="space-y-4 px-4 py-3 md:px-5" role="status" aria-label="Loading comments">
+            {[0, 1, 2].map((key) => (
+              <div key={key} className="flex gap-3">
+                <Skeleton className="h-9 w-9 rounded-full" />
+                <div className="flex-1 space-y-2">
+                  <Skeleton className="h-3.5 w-32" />
+                  <Skeleton className="h-4 w-3/4" />
+                </div>
               </div>
-            </div>
-          ))}
-        </div>
-      ) : null}
-      {loadError ? (
-        <div role="alert" className="flex items-center justify-between gap-3 px-4 py-4 md:px-5">
-          <p className="text-sm text-danger">Could not load comments.</p>
-          <Button size="sm" variant="secondary" onClick={() => { setLoadError(false); setLoading(true); setReloadKey((value) => value + 1); }}>
-            Try again
-          </Button>
-        </div>
-      ) : null}
-      {!loading && !loadError && roots.length === 0 ? (
-        <p className="px-4 py-8 text-center text-sm text-muted md:px-5">No comments yet. Start the conversation.</p>
-      ) : null}
-      <ul className="divide-y">{roots.map((comment) => renderComment(comment, 0))}</ul>
+            ))}
+          </div>
+        ) : null}
+        {loadError ? (
+          <div role="alert" className="flex items-center justify-between gap-3 px-4 py-4 md:px-5">
+            <p className="text-sm text-danger">Could not load comments.</p>
+            <Button size="sm" variant="secondary" onClick={() => { setLoadError(false); setLoading(true); setReloadKey((value) => value + 1); }}>
+              Try again
+            </Button>
+          </div>
+        ) : null}
+        {!loading && !loadError && roots.length === 0 ? (
+          <p className="px-4 py-8 text-center text-sm text-muted md:px-5">No comments yet. Start the conversation.</p>
+        ) : null}
+        <ul className="divide-y">{roots.map((comment) => renderComment(comment, 0))}</ul>
+      </div>
 
       <Dialog
         open={deleting !== null}
