@@ -552,12 +552,18 @@
 /* ------------------------------------------------------------------ */
 @layer components {
   /*
-   * A reply list (`.thread-replies`) sits under its parent comment, indented to the parent's text column, with
-   * --thread-x set to the distance from a reply's left edge back to the middle of the parent's avatar. Each reply
+   * A reply list (`.thread-replies`) sits under its parent comment, indented so that a reply starts just past the middle
+   * of the parent's avatar (--thread-x, the distance from a reply's left edge back to that middle). The same small step
+   * is used at every depth, so deep threads stay readable. The list's left padding is set where the list is drawn
+   * (half the parent's avatar plus --thread-x). Each reply
    * (`.thread-reply`) draws a rounded L from that line to its own avatar (::before). Every reply except the last also
    * carries the line down to the next one (::after), so the line stops at the final reply and never runs past it.
    * The parent's own avatar column draws the line from its avatar down to the first reply.
    */
+  .thread-replies {
+    --thread-x: 18px;
+  }
+
   .thread-reply {
     position: relative;
     --thread-curve: 26px; /* top padding of a reply (12px) + half of its 28px avatar */
@@ -590,5 +596,28 @@
     left: calc(var(--thread-x) * -1 - 1px);
     border-left: 2px solid var(--border);
     pointer-events: none;
+  }
+}
+
+/* The comment list scrolls on its own inside the details panel: a slim bar that stays out of the way until it is needed. */
+@layer components {
+  .comment-scroll {
+    scrollbar-width: thin;
+    scrollbar-color: var(--border-strong) transparent;
+  }
+
+  .comment-scroll::-webkit-scrollbar {
+    width: 8px;
+  }
+
+  .comment-scroll::-webkit-scrollbar-track {
+    background: transparent;
+  }
+
+  .comment-scroll::-webkit-scrollbar-thumb {
+    background: var(--border-strong);
+    border-radius: 9999px;
+    border: 2px solid transparent;
+    background-clip: content-box;
   }
 }

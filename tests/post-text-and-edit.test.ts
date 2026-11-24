@@ -103,7 +103,7 @@ test("threads: replies sit in their own list so the connector stops at the last 
   const comments = read("components/social/comment-section.tsx");
   assert.match(comments, /thread-reply/);
   assert.match(comments, /thread-replies/);
-  assert.match(comments, /--thread-x/);
+  assert.match(css, /\.thread-replies \{\s*--thread-x: 18px;/, "one small indent step is used at every depth");
   assert.match(comments, /comment\.edited_at \? " · Edited"/);
   assert.match(comments, /<RelativeTime value=\{comment\.created_at\} \/>/, "the timestamp tooltip is kept");
 });

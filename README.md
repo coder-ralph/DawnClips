@@ -125,6 +125,7 @@ npm run build
 - Engagement counters cannot be updated by a normal client update.
 - The service-role client must not also forward the user's access token.
 - Link preview cards in comments are made by the server (`/api/link-preview`, `/api/link-preview/image`). Both need a signed-in user and are rate limited. `lib/link-preview.ts` only contacts public addresses (checked at connection time, redirects included), ports 80/443, with size and time caps. Pictures are re-served from DawnClips so a linked site never sees who viewed it. Do not call another site's address from the browser or relax these checks.
+- "Hide comment" is a per-account choice kept in the browser (`lib/hidden-comments.ts`), not in the database: it never changes what anyone else sees and does not follow the person to another device.
 
 ## Not in this phase
 

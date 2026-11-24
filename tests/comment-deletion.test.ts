@@ -105,8 +105,9 @@ test("the comment section removes comments without a placeholder and recovers fr
   assert.match(source, /body\.removed_ids/);
   assert.match(source, /visibleComments\(body\.comments/);
   assert.match(source, /deleteInFlight\.current\.delete\(removedId\)/);
-  // A reply that could never be displayed (deeper than the thread allows) is not offered.
-  assert.match(source, /isSignedIn && depth < MAX_DEPTH/);
+  // Every reply, at any depth, is displayed (in the flat list under its top-level comment), so Reply is offered on all.
+  assert.doesNotMatch(source, /MAX_DEPTH/);
+  assert.match(source, /\{isSignedIn \? \(\s*<button type="button" onClick=\{\(\) => \{ dropAttachment/);
 });
 
 // ---------------------------------------------------------------------------

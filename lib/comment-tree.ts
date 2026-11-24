@@ -45,13 +45,45 @@ export function visibleComments<T extends TreeComment>(comments: T[]) {
   return comments.filter((item) => !hidden.has(item.id));
 }
 
-/** How many replies sit beneath a comment, at every depth (the comment itself is not counted). */
-export function replyCount(comments: TreeComment[], rootId: string) {
-  return Math.max(0, subtreeIds(comments, rootId).size - 1);
+/** Replies are shown this many at a time. */
+export const REPLY_PAGE_SIZE = 10;
+
+function byTime<T extends TreeComment>(a: T, b: T) {
+  const x = Date.parse(a.created_at);
+  const y = Date.parse(b.created_at);
+  const difference = (Number.isNaN(x) ? 0 : x) - (Number.isNaN(y) ? 0 : y);
+  // The same moment (a batch inserted together) keeps one fixed order, so a list never shuffles between loads.
+  return difference !== 0 ? difference : a.id < b.id ? -1 : a.id > b.id ? 1 : 0;
 }
 
-/** The text of the button that opens or closes a comment's replies: "View 1 reply", "View 51 replies", "Hide replies". */
-export function replyToggleLabel(count: number, expanded: boolean) {
-  if (expanded) return "Hide replies";
+/**
+ * Every reply beneath a comment, at any depth, as one flat list, oldest first. A reply to a reply is in the same list
+ * (its @name tells whom it answers), so one list holds a whole conversation and the order never depends on how the
+ * replies were nested or when anyone opened them.
+ */
+export function threadReplies<T extends TreeComment>(comments: T[], rootId: string): T[] {
+  const inside = subtreeIds(comments, rootId);
+  inside.delete(rootId);
+  return comments.filter((item) => inside.has(item.id)).sort(byTime);
+}
+
+/** The top-level comment a comment belongs to (the comment itself when it is top-level), or null if it is not in the list. */
+export function threadRootId(comments: TreeComment[], id: string): string | null {
+  const byId = new Map(comments.map((item) => [item.id, item]));
+  let current = byId.get(id);
+  for (let steps = 0; current && steps <= comments.length; steps += 1) {
+    if (!current.parent_id) return current.id;
+    current = byId.get(current.parent_id);
+  }
+  return null;
+}
+
+/** The text of the button under a comment that has replies: "View 1 reply", "View 51 replies". */
+export function replyToggleLabel(count: number) {
   return count === 1 ? "View 1 reply" : `View ${count.toLocaleString("en-US")} replies`;
+}
+
+/** How many replies to show after one more click: the next page, never more than there are. */
+export function nextRevealCount(shown: number, total: number) {
+  return Math.min(total, Math.max(0, shown) + REPLY_PAGE_SIZE);
 }

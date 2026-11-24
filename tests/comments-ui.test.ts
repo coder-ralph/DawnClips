@@ -6,16 +6,16 @@ const read = (path: string) => readFileSync(new URL(`../${path}`, import.meta.ur
 const section = read("components/social/comment-section.tsx");
 
 describe("comment section: reply toggle, options menu, link preview (source checks)", () => {
-  test("replies start hidden and are toggled by the shared label helper", () => {
-    assert.match(section, /useState<Set<string>>\(\(\) => new Set\(\)\)/);
-    assert.match(section, /replyToggleLabel\(total, open\)/);
-    assert.match(section, /\{open \? replies\.map\(\(item\) => renderComment\(item, depth \+ 1\)\) : null\}/);
-    assert.match(section, /aria-expanded=\{open\}/);
+  test("replies start hidden, open a page at a time, and there is no Hide replies", () => {
+    assert.match(section, /useState<Record<string, number>>\(\{\}\)/);
+    assert.match(section, /replyToggleLabel\(thread\.length\)/);
+    assert.match(section, /"Show more replies"/);
+    assert.match(section, /nextRevealCount\(before, thread\.length\)/);
+    assert.doesNotMatch(section, /Hide replies|aria-expanded|setRepliesOpen/);
   });
-  test("posting a reply opens the replies above it; hiding closes any reply or edit box inside", () => {
-    assert.match(section, /if \(parentId\) setExpanded/);
-    assert.match(section, /inside\.has\(replyTo\)[\s\S]*dropAttachment\(`reply-\$\{replyTo\}`/);
-    assert.match(section, /inside\.has\(editing\)\) setEditing\(null\)/);
+  test("posting a reply opens the whole conversation it joins", () => {
+    assert.match(section, /threadRootId\(comments, parentId\)/);
+    assert.match(section, /\[rootId\]: Infinity/);
   });
   test("Edit and Delete live only in the ⋯ menu, for the viewer's own comments", () => {
     assert.match(section, /label="Comment options"/);
@@ -23,7 +23,7 @@ describe("comment section: reply toggle, options menu, link preview (source chec
     assert.match(section, /canAct && comment\.is_own && editing !== comment\.id/);
     assert.doesNotMatch(section, /<Pencil aria-hidden="true" className="h-4 w-4" \/> Edit/);
     assert.doesNotMatch(section, /<Trash2 aria-hidden="true" className="h-4 w-4" \/> Delete/);
-    assert.match(section, /!comment\.is_own && isSignedIn/); // Report stays visible for other people's comments
+    assert.doesNotMatch(section, /<Flag aria-hidden="true" className="h-4 w-4" \/> Report/, "Report is no longer an inline button");
   });
   test("the preview card is shown only to signed-in viewers, outside the edit box", () => {
     assert.match(section, /<LinkPreviewCard text=\{comment\.content\} enabled=\{Boolean\(isSignedIn\)\} \/>/);

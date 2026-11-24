@@ -33,6 +33,7 @@ export function ActionMenu({
   side = "bottom",
   className,
   buttonClassName,
+  floating = false,
 }: {
   label: string;
   /** Optional hover tooltip for the button (the label is still what screen readers announce). */
@@ -43,8 +44,15 @@ export function ActionMenu({
   side?: "top" | "bottom";
   className?: string;
   buttonClassName?: string;
+  /**
+   * Places the menu relative to the screen instead of the button, so a scrolling or clipping parent (a comment list with
+   * its own scrollbar) cannot cut it off or stretch its scroll area. It opens upward near the bottom of the screen and
+   * closes when the page or the list scrolls, because it would no longer sit next to its button.
+   */
+  floating?: boolean;
 }) {
   const [open, setOpen] = useState(false);
+  const [spot, setSpot] = useState<React.CSSProperties | null>(null);
   const rootRef = useRef<HTMLDivElement>(null);
   const buttonRef = useRef<HTMLButtonElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
@@ -57,9 +65,38 @@ export function ActionMenu({
     function onPointerDown(event: PointerEvent) {
       if (!rootRef.current?.contains(event.target as Node)) setOpen(false);
     }
+    // A scroll that is still settling from just before the click must not close the menu it opened.
+    const openedAt = Date.now();
+    const close = () => {
+      if (Date.now() - openedAt > 250) setOpen(false);
+    };
     document.addEventListener("pointerdown", onPointerDown);
-    return () => document.removeEventListener("pointerdown", onPointerDown);
-  }, [open]);
+    if (floating) {
+      window.addEventListener("scroll", close, { capture: true, passive: true });
+      window.addEventListener("resize", close);
+    }
+    return () => {
+      document.removeEventListener("pointerdown", onPointerDown);
+      window.removeEventListener("scroll", close, { capture: true });
+      window.removeEventListener("resize", close);
+    };
+  }, [open, floating]);
+
+  function toggle() {
+    if (open) return setOpen(false);
+    if (floating && buttonRef.current) {
+      const rect = buttonRef.current.getBoundingClientRect();
+      // Each row is about 44px tall, plus the menu's padding and the gap under the button.
+      const needed = items.length * 44 + 12 + 8;
+      const above = rect.bottom + needed > window.innerHeight && rect.top > needed;
+      setSpot({
+        ...(above ? { bottom: window.innerHeight - rect.top + 8 } : { top: rect.bottom + 8 }),
+        ...(align === "end" ? { right: Math.max(8, window.innerWidth - rect.right) } : { left: Math.max(8, rect.left) }),
+        maxWidth: "calc(100vw - 16px)",
+      });
+    }
+    setOpen(true);
+  }
 
   function onMenuKeyDown(event: React.KeyboardEvent) {
     const nodes = Array.from(menuRef.current?.querySelectorAll<HTMLElement>('[role^="menuitem"]:not([disabled])') ?? []);
@@ -98,11 +135,11 @@ export function ActionMenu({
         aria-haspopup="menu"
         aria-expanded={open}
         aria-controls={open ? id : undefined}
-        onClick={() => setOpen((value) => !value)}
+        onClick={toggle}
         onKeyDown={(event) => {
           if (event.key === "ArrowDown" && !open) {
             event.preventDefault();
-            setOpen(true);
+            toggle();
           }
         }}
         className={buttonClassName}
@@ -116,10 +153,10 @@ export function ActionMenu({
           role="menu"
           aria-label={label}
           onKeyDown={onMenuKeyDown}
+          style={floating ? (spot ?? undefined) : undefined}
           className={cn(
-            "absolute z-30 min-w-52 rounded-xl border bg-background p-1.5 shadow-[0_8px_30px_rgb(0_0_0/0.3)]",
-            side === "top" ? "bottom-full mb-2" : "top-full mt-2",
-            align === "end" ? "right-0" : "left-0",
+            "z-30 min-w-52 rounded-xl border bg-background p-1.5 shadow-[0_8px_30px_rgb(0_0_0/0.3)]",
+            floating ? "fixed" : cn("absolute", side === "top" ? "bottom-full mb-2" : "top-full mt-2", align === "end" ? "right-0" : "left-0"),
           )}
         >
           {items.map((item) => {
