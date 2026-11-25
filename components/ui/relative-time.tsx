@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { placeCard } from "@/lib/profile-preview";
+import { isWithinTheHour, useClock } from "@/lib/use-clock";
 import { formatAbsoluteTime, formatRelativeTime } from "@/lib/video";
 
 const HOVER_DELAY_MS = 200;
@@ -29,6 +30,8 @@ function clippedByScrollParent(node: HTMLElement) {
  * keyboard focus, or tap. The popup is portaled so scroll containers and the viewer cannot clip it.
  */
 export function RelativeTime({ value }: { value: string }) {
+  // A label that can still change within the hour ("just now", "1m ago", "2m ago") keeps itself up to date.
+  useClock(isWithinTheHour(value));
   const label = formatRelativeTime(value);
   const absolute = formatAbsoluteTime(value);
   const tipId = useId();

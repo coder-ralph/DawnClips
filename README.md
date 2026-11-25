@@ -51,7 +51,7 @@ Then, in the Clerk Dashboard:
 2. Open Authentication → Sign In / Providers → Add provider → Clerk, and paste the Clerk domain.
 3. Copy the project URL and the publishable/anon key into `.env.local`.
 4. Copy the service-role key into `SUPABASE_SERVICE_ROLE_KEY`. Never expose it to the browser.
-5. Run `schema.sql` in the SQL editor. If an older schema is already applied, run the `schema-phaseN.sql` files after the one you last applied, in order (the newest is `schema-phase18.sql`).
+5. Run `schema.sql` in the SQL editor. If an older schema is already applied, run the `schema-phaseN.sql` files after the one you last applied, in order (the newest is `schema-phase19.sql`).
 
 The SQL editor runs as the table owner and bypasses RLS. It does not prove the policies. Test as the Authenticated role.
 
@@ -92,6 +92,24 @@ Limits to know about:
 - Opening a push does not mark the notification as read, and the badge on the app icon is not synced.
 - The service worker (`public/sw.js`) only shows notifications and handles taps. It caches nothing and does not touch requests or video.
 - The delivery path has been tested against a real Postgres schema and in unit tests, but a real push to a real phone needs your keys and a device; test that after deploying.
+
+### Real-time comments and notifications
+
+Open pages stay in step across devices. A new comment (or reply, edit, like) appears for everyone reading the clip, and reading a notification or pressing **Mark all as read** on one device updates the badge and the list on the others, with no refresh.
+
+How it works: the page listens with Supabase Realtime ("Postgres changes", one shared socket per tab, using the same Clerk session token as the rest of the app). The change itself is never used: it only tells the page to load the data again through the same API as before (`list_comments`, `list_notifications`, and `GET /api/notifications/unread` for the badge), so blocks, restrictions, signed image addresses and row-level security behave as they always did. A new comment gets a yellow line that goes away 8 seconds after it has been on screen.
+
+1. Run `schema-phase19.sql`. It only adds `comments` and `notifications` to the `supabase_realtime` publication (safe to run again; it changes no data and does nothing if Realtime is not enabled).
+2. Realtime must be on for the project, and Clerk must be set up as a third-party auth provider (already needed for row-level security).
+
+Without step 1 (or if the socket cannot connect) nothing breaks: each open page checks again every 15 seconds. While the socket is connected the check is a slow safety net (every 60 seconds), because Supabase does not promise that every message is delivered and deletions are not pushed (Realtime does not apply row-level security to deletes). A tab in the background does not refresh, and closes its socket after a minute; it catches up when it comes back to the front. Signed-out visitors do not listen.
+
+Limits to know about:
+
+- Each open, visible tab holds one Realtime connection, which counts against the connection limit of the Supabase plan.
+- A deletion by someone else disappears from an open page within a minute (the safety net), not instantly.
+- Timestamps update themselves: a comment reads "just now" for its first minute, then "1m ago", "2m ago".
+- Tested with mocks and a browser harness; a real Supabase Realtime connection with real Clerk tokens needs to be tried after deploying.
 
 ### Settings
 

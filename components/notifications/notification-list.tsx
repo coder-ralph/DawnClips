@@ -2,14 +2,16 @@
 
 import { Bell, Heart, MessageCircle, Reply, UserPlus, type LucideIcon } from "lucide-react";
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Avatar } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
 import { RelativeTime } from "@/components/ui/relative-time";
 import { PageHeader } from "@/components/ui/page-container";
 import { useToast } from "@/components/ui/toast";
+import { beginLocalChange, mergeNotifications, refreshIsStale } from "@/lib/notification-sync";
 import { clipPath } from "@/lib/routes";
+import { NOTIFICATIONS_CHANGED_EVENT } from "@/lib/ui-events";
 import { clearUnread, decrementUnread, getUnread, setUnread } from "@/lib/unread-store";
 import { cn } from "@/lib/utils";
 
@@ -73,6 +75,34 @@ export function NotificationList({ initial }: { initial: Notice[] }) {
     if (initial.length < LIST_PAGE) setUnread(initial.filter((item) => !item.is_read).length);
   }, [initial]);
 
+  // Another device or tab read, or received, notifications: load the list again. Anything read here in the meantime
+  // stays read (reading is one-way), and an answer that is older than what was just done on this device is dropped.
+  const retry = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  useEffect(() => {
+    let active = true;
+    async function reload() {
+      const startedAt = Date.now();
+      const response = await fetch("/api/notifications", { cache: "no-store" }).catch(() => null);
+      if (!active || !response?.ok) return;
+      const body = (await response.json().catch(() => null)) as { notifications?: Notice[] } | null;
+      if (!active || !Array.isArray(body?.notifications)) return;
+      if (refreshIsStale(startedAt)) {
+        clearTimeout(retry.current);
+        retry.current = setTimeout(() => void reload(), 1500);
+        return;
+      }
+      const fresh = body.notifications;
+      setItems((current) => mergeNotifications(current, fresh));
+    }
+    const onChanged = () => void reload();
+    window.addEventListener(NOTIFICATIONS_CHANGED_EVENT, onChanged);
+    return () => {
+      active = false;
+      clearTimeout(retry.current);
+      window.removeEventListener(NOTIFICATIONS_CHANGED_EVENT, onChanged);
+    };
+  }, []);
+
   async function mark(id?: string) {
     // One notification is counted once: reading it again (a click on the row and then the dot) does nothing.
     if (id && items.find((item) => item.id === id)?.is_read !== false) return;
@@ -83,6 +113,7 @@ export function NotificationList({ initial }: { initial: Notice[] }) {
     if (id) decrementUnread();
     else clearUnread();
     if (!id) setPending(true);
+    const endLocalChange = beginLocalChange();
     try {
       const response = await fetch("/api/notifications", {
         method: "POST",
@@ -96,6 +127,7 @@ export function NotificationList({ initial }: { initial: Notice[] }) {
       setUnread(previousBadge);
       toast("Could not update notifications.", "error");
     } finally {
+      endLocalChange();
       setPending(false);
     }
   }

@@ -20,6 +20,7 @@ const phase15Url = new URL("../supabase/schema-phase15.sql", import.meta.url);
 const phase16Url = new URL("../supabase/schema-phase16.sql", import.meta.url);
 const phase17Url = new URL("../supabase/schema-phase17.sql", import.meta.url);
 const phase18Url = new URL("../supabase/schema-phase18.sql", import.meta.url);
+const phase19Url = new URL("../supabase/schema-phase19.sql", import.meta.url);
 
 let dbPromise: Promise<Db | null> | null = null;
 function openDb(): Promise<Db | null> {
@@ -127,19 +128,22 @@ const feed = async (db: Db, who: User | null, name = "latest", limit = 8) =>
   rpc<{ clips: FeedClip[]; next_cursor: { created_at: string; id: string; score: number } | null }>(db, who, "list_feed($1, null, null, null, $2)", [name, limit]);
 const feedIds = async (db: Db, who: User | null) => (await feed(db, who)).clips.map((clip) => clip.id);
 
-test("phase 15, 16 and 17 are part of schema.sql, phase 18 is the end of it, and all can be run again without changing data", async (t) => {
+test("phase 15 to 18 are part of schema.sql, phase 19 is the end of it, and all can be run again without changing data", async (t) => {
   const schema = readFileSync(schemaUrl, "utf8");
   const phase = readFileSync(phase15Url, "utf8");
   const phase16 = readFileSync(phase16Url, "utf8");
   const phase17 = readFileSync(phase17Url, "utf8");
   const phase18 = readFileSync(phase18Url, "utf8");
+  const phase19 = readFileSync(phase19Url, "utf8");
   assert.ok(schema.includes(phase.trimEnd()), "schema.sql must contain schema-phase15.sql as written");
   assert.ok(schema.includes(phase16.trimEnd()), "schema.sql must contain schema-phase16.sql as written");
   assert.ok(schema.includes(phase17.trimEnd()), "schema.sql must contain schema-phase17.sql as written");
-  assert.ok(schema.trimEnd().endsWith(phase18.trimEnd()), "schema.sql must end with schema-phase18.sql");
+  assert.ok(schema.includes(phase18.trimEnd()), "schema.sql must contain schema-phase18.sql as written");
+  assert.ok(schema.trimEnd().endsWith(phase19.trimEnd()), "schema.sql must end with schema-phase19.sql");
   assert.ok(schema.indexOf(phase.trimEnd()) < schema.indexOf(phase16.trimEnd()), "phase 16 comes after phase 15");
   assert.ok(schema.indexOf(phase16.trimEnd()) < schema.lastIndexOf(phase17.trimEnd()), "phase 17 comes after phase 16");
   assert.ok(schema.lastIndexOf(phase17.trimEnd()) < schema.lastIndexOf(phase18.trimEnd()), "phase 18 comes after phase 17");
+  assert.ok(schema.lastIndexOf(phase18.trimEnd()) < schema.lastIndexOf(phase19.trimEnd()), "phase 19 comes after phase 18");
   await withDb(t, async (db) => {
     const owner = await newUser(db, "Again");
     const post = await newPhotoPost(db, owner, [[100, 100], [200, 100]]);
@@ -147,6 +151,7 @@ test("phase 15, 16 and 17 are part of schema.sql, phase 18 is the end of it, and
     await db.exec(phase16);
     await db.exec(phase17);
     await db.exec(phase18);
+    await db.exec(phase19);
     const { rows } = await db.query("select count(*)::int as n from public.post_media where post_id = $1", [post]);
     assert.equal(rows[0].n, 2);
   });

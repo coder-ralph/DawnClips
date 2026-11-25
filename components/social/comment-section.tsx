@@ -5,6 +5,7 @@ import { Eye, EyeOff, Flag, Heart, ImageOff, MessageCircle, MoreHorizontal, Penc
 import Link from "next/link";
 import { useEffect, useId, useRef, useState } from "react";
 import { ReportDialog } from "@/components/feed/report-clip";
+import { FreshBar } from "@/components/social/fresh-bar";
 import { ProfileHoverLink } from "@/components/social/profile-hover-card";
 import { CommentComposer, type CommentAttachment } from "@/components/social/comment-composer";
 import { LinkPreviewCard } from "@/components/social/link-preview-card";
@@ -22,9 +23,12 @@ import { commentLikeLabel } from "@/lib/a11y-labels";
 import { browserStorage, readHidden, withHidden, writeHidden } from "@/lib/hidden-comments";
 import { apiErrorMessage } from "@/lib/api-client";
 import { withLike, withLikeDefaults, withLikeState } from "@/lib/comment-likes";
+import { mergeServerComments, revealAfterSync } from "@/lib/comment-sync";
 import { commentImagePrepare, prepareImage, type PreparedImage } from "@/lib/image-prepare";
+import { createMutationTracker, type LiveChange } from "@/lib/live-sync";
 import { isRetryableCommentFailure } from "@/lib/media";
 import { nextRevealCount, removeSubtree, replyToggleLabel, restoreComments, subtreeIds, threadReplies, threadRootId, visibleComments } from "@/lib/comment-tree";
+import { useLiveSync } from "@/lib/use-live-sync";
 import { cn } from "@/lib/utils";
 import { formatCount } from "@/lib/video";
 
@@ -51,6 +55,15 @@ type Attachment = CommentAttachment & { token: number; mediaId?: string; width: 
 export type CommentViewer = { username: string; displayName: string; avatarUrl: string | null };
 
 const MAX_LENGTH = 500;
+
+/** The database changes that make this list worth loading again: comments on this clip being added or edited. */
+function commentChanges(clipId: string): LiveChange[] {
+  const filter = `clip_id=eq.${clipId}`;
+  return [
+    { table: "comments", event: "INSERT", filter },
+    { table: "comments", event: "UPDATE", filter },
+  ];
+}
 
 export function CommentSection({
   clipId,
@@ -96,6 +109,17 @@ export function CommentSection({
   const likeInFlight = useRef(new Set<string>());
   // Comments whose deletion request is still running, so a second click cannot send a second request.
   const deleteInFlight = useRef(new Set<string>());
+  // Comments that appeared while the conversation was open (posted elsewhere), marked with a yellow line until seen.
+  const [fresh, setFresh] = useState<Record<string, true>>({});
+  const [liveNote, setLiveNote] = useState("");
+  // What this device is changing right now (posting, editing, liking, deleting). A refresh that started before it, or is
+  // answered while it runs, is older than what is on screen and is dropped (and tried again shortly).
+  const [tracker] = useState(createMutationTracker);
+  const commentsRef = useRef(comments);
+  const replyToRef = useRef(replyTo);
+  const editingRef = useRef(editing);
+  const refreshRetry = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const noteTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
   useEffect(() => {
     let active = true;
@@ -118,6 +142,71 @@ export function CommentSection({
   useEffect(() => {
     attachmentsRef.current = attachments;
   }, [attachments]);
+
+  useEffect(() => {
+    commentsRef.current = comments;
+    replyToRef.current = replyTo;
+    editingRef.current = editing;
+  });
+
+  useEffect(
+    () => () => {
+      clearTimeout(refreshRetry.current);
+      clearTimeout(noteTimer.current);
+    },
+    [],
+  );
+
+  // New, edited and deleted comments (and likes) from other people, or from this account on another device, arrive while
+  // the conversation is open. The database says "something changed" (or a timer does), and the list is loaded again
+  // through the same request as at the start; only what differs is changed on screen.
+  async function refreshComments() {
+    const startedAt = Date.now();
+    const response = await fetch(`/api/clips/${clipId}/comments`, { cache: "no-store" }).catch(() => null);
+    if (!response?.ok) return;
+    const body = (await response.json().catch(() => null)) as { comments?: Comment[] } | null;
+    if (!Array.isArray(body?.comments)) return;
+    if (tracker.isStale(startedAt)) {
+      clearTimeout(refreshRetry.current);
+      refreshRetry.current = setTimeout(() => void refreshComments(), 1500);
+      return;
+    }
+    const local = commentsRef.current;
+    const result = mergeServerComments(local, visibleComments(body.comments).map(withLikeDefaults), { likes: likeInFlight.current, deletes: deleteInFlight.current });
+    if (result.comments === local) return;
+    setComments(result.comments);
+    setCount((value) => Math.max(0, value + result.added.length - result.removed.length));
+    if (result.removed.length > 0) {
+      const gone = new Set(result.removed.map((item) => item.id));
+      if (editingRef.current && gone.has(editingRef.current)) setEditing(null);
+      const replying = replyToRef.current;
+      if (replying && gone.has(replying)) {
+        dropAttachment(`reply-${replying}`, { deleteUpload: true });
+        setAttachmentError(`reply-${replying}`, "");
+        setReplyTo(null);
+        setReplyText("");
+      }
+    }
+    if (result.added.length > 0) {
+      const added = result.added;
+      setShown((current) => revealAfterSync(current, local, result.comments, added));
+      setFresh((current) => {
+        const next = { ...current };
+        for (const item of added) next[item.id] = true;
+        return next;
+      });
+      setLiveNote(added.length === 1 ? "1 new comment" : `${added.length} new comments`);
+      clearTimeout(noteTimer.current);
+      noteTimer.current = setTimeout(() => setLiveNote(""), 4000);
+    }
+  }
+
+  useLiveSync({
+    enabled: Boolean(isSignedIn) && !loading && !loadError,
+    name: `comments:${clipId}`,
+    changes: commentChanges(clipId),
+    onSync: () => void refreshComments(),
+  });
 
   // Read after mount (the server cannot see browser storage) and again if a different account signs in.
   useEffect(() => {
@@ -271,6 +360,7 @@ export function CommentSection({
     if (rootId) setShown((current) => ({ ...current, [rootId]: Infinity }));
     setCount((value) => value + 1);
     setPending(true);
+    const endMutation = tracker.begin();
     try {
       const response = await fetch(`/api/clips/${clipId}/comments`, {
         method: "POST",
@@ -294,7 +384,11 @@ export function CommentSection({
         comments_count: number;
         media?: Comment["media"];
       };
-      setComments((current) => current.map((item) => (item.id === tempId ? { ...optimistic, ...saved, media: saved.media ?? null, is_own: true, deleted: false } : item)));
+      setComments((current) =>
+        current.some((item) => item.id === saved.id)
+          ? current.filter((item) => item.id !== tempId)
+          : current.map((item) => (item.id === tempId ? { ...optimistic, ...saved, media: saved.media ?? null, is_own: true, deleted: false } : item)),
+      );
       setCount(saved.comments_count);
       // The image is now part of the comment (shown from its signed URL), so the local preview is let go.
       dropAttachment(key, { deleteUpload: false });
@@ -310,6 +404,7 @@ export function CommentSection({
       setCount((value) => Math.max(0, value - 1));
       toast("Could not post the comment. Check your connection.", "error");
     } finally {
+      endMutation();
       setPending(false);
     }
   }
@@ -326,18 +421,23 @@ export function CommentSection({
     }
     setComments((list) => list.map((item) => (item.id === id ? { ...item, content: trimmed, edited_at: new Date().toISOString() } : item)));
     setEditing(null);
-    const response = await fetch(`/api/comments/${id}`, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ content: trimmed }),
-    }).catch(() => null);
-    if (!response?.ok) {
-      setComments(previous);
-      toast(response ? await apiErrorMessage(response, "Could not edit the comment.") : "Could not edit the comment. Check your connection.", "error");
-      return;
+    const endMutation = tracker.begin();
+    try {
+      const response = await fetch(`/api/comments/${id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ content: trimmed }),
+      }).catch(() => null);
+      if (!response?.ok) {
+        setComments(previous);
+        toast(response ? await apiErrorMessage(response, "Could not edit the comment.") : "Could not edit the comment. Check your connection.", "error");
+        return;
+      }
+      const body = (await response.json().catch(() => null)) as { edited_at?: string | null } | null;
+      if (body?.edited_at) setComments((list) => list.map((item) => (item.id === id ? { ...item, edited_at: body.edited_at } : item)));
+    } finally {
+      endMutation();
     }
-    const body = (await response.json().catch(() => null)) as { edited_at?: string | null } | null;
-    if (body?.edited_at) setComments((list) => list.map((item) => (item.id === id ? { ...item, edited_at: body.edited_at } : item)));
   }
 
   async function toggleLike(id: string) {
@@ -347,6 +447,7 @@ export function CommentSection({
     const previous = { liked: current.liked, likes_count: current.likes_count };
     const next = !previous.liked;
     likeInFlight.current.add(id);
+    const endMutation = tracker.begin();
     setComments((list) => withLike(list, id, next));
     setPopped(next ? id : null);
     try {
@@ -368,6 +469,7 @@ export function CommentSection({
         setComments((list) => withLikeState(list, id, { liked: body.liked as boolean, likes_count: body.likesCount as number }));
       }
     } finally {
+      endMutation();
       likeInFlight.current.delete(id);
     }
   }
@@ -380,6 +482,7 @@ export function CommentSection({
     if (removed.length === 0) return;
     const ids = removed.map((item) => item.id);
     for (const removedId of ids) deleteInFlight.current.add(removedId);
+    const endMutation = tracker.begin();
 
     setComments((current) => removeSubtree(current, id).remaining);
     setCount((value) => Math.max(0, value - removed.length));
@@ -407,6 +510,7 @@ export function CommentSection({
       }
       if (typeof body.comments_count === "number") setCount(body.comments_count);
     } finally {
+      endMutation();
       for (const removedId of ids) deleteInFlight.current.delete(removedId);
     }
   }
@@ -455,7 +559,19 @@ export function CommentSection({
     const menuButtonClass = "flex h-8 w-8 items-center justify-center rounded-full text-muted hover:bg-hover hover:text-foreground focus-visible:outline-2 focus-visible:outline-accent-text";
     return (
       <li key={comment.id} data-comment-id={comment.id} className={cn(depth > 0 && "thread-reply")}>
-        <div className={cn("flex gap-3", depth === 0 ? "px-4 pt-3 md:px-5" : "pt-3", depth === 0 && !hasThread && "pb-3")}>
+        <div className={cn("relative flex gap-3", depth === 0 ? "px-4 pt-3 md:px-5" : "pt-3", depth === 0 && !hasThread && "pb-3")}>
+          {fresh[comment.id] ? (
+            <FreshBar
+              onDone={() =>
+                setFresh((current) => {
+                  const next = { ...current };
+                  delete next[comment.id];
+                  return next;
+                })
+              }
+              className={cn("absolute bottom-2 top-3 w-[3px] rounded-full bg-accent", depth === 0 ? "left-0" : "-left-2")}
+            />
+          ) : null}
           <div className="flex flex-col items-center">
             <ProfileHoverLink username={comment.username} href={`/profile/${comment.username}`} tabIndex={-1} aria-hidden="true" className="rounded-full">
               <Avatar src={comment.avatar_url} name={comment.display_name} size={avatar} />
@@ -657,6 +773,7 @@ export function CommentSection({
       <h2 id="comments-title" className="px-4 pt-4 text-base font-bold md:px-5">
         Comments <span className="font-normal text-muted">{count}</span>
       </h2>
+      <p role="status" className="sr-only">{liveNote}</p>
 
       {viewer ? (
         <div className="flex items-start gap-2.5 px-4 py-3 md:px-5">
