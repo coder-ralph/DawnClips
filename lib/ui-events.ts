@@ -10,3 +10,5 @@ export const CLIP_CHANGED_EVENT = "dawnclips:clip-changed";
 export function openUploadModal() {
   window.dispatchEvent(new Event(OPEN_UPLOAD_EVENT));
 }
+/** Fired when notifications changed somewhere else (another device or tab), so an open notification list loads them again. */
+export const NOTIFICATIONS_CHANGED_EVENT = "dawnclips:notifications-changed";

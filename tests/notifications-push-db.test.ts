@@ -17,6 +17,7 @@ type Db = {
 
 const schemaUrl = new URL("../supabase/schema.sql", import.meta.url);
 const phase18Url = new URL("../supabase/schema-phase18.sql", import.meta.url);
+const phase19Url = new URL("../supabase/schema-phase19.sql", import.meta.url);
 
 let dbPromise: Promise<Db | null> | null = null;
 function openDb(): Promise<Db | null> {
@@ -97,10 +98,13 @@ const likeComment = (db: Db, who: User, id: string, should = true) => rpc(db, wh
 const count = async (db: Db, to: User, type: string) =>
   Number((await db.query("select count(*)::int as n from public.notifications where recipient_id = $1 and type = $2", [to.id, type])).rows[0].n);
 
-test("phase 18 is the end of schema.sql", () => {
+test("phase 18 is part of schema.sql, followed by phase 19 at the end", () => {
   const schema = readFileSync(schemaUrl, "utf8");
   const phase = readFileSync(phase18Url, "utf8");
-  assert.ok(schema.trimEnd().endsWith(phase.trimEnd()), "schema.sql must end with schema-phase18.sql");
+  const next = readFileSync(phase19Url, "utf8");
+  assert.ok(schema.includes(phase.trimEnd()), "schema.sql must contain schema-phase18.sql as written");
+  assert.ok(schema.trimEnd().endsWith(next.trimEnd()), "schema.sql must end with schema-phase19.sql");
+  assert.ok(schema.lastIndexOf(phase.trimEnd()) < schema.lastIndexOf(next.trimEnd()), "phase 19 comes after phase 18");
 });
 
 test("liking a comment notifies its author once, with the clip to open", async (t) => {

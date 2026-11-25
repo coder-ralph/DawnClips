@@ -4,6 +4,7 @@ import { Suspense } from "react";
 import { AccountMenu } from "@/components/layout/account-menu";
 import { MobileNavFallback } from "@/components/layout/nav-fallbacks";
 import { MobileNav } from "@/components/layout/mobile-nav";
+import { NotificationSync } from "@/components/notifications/notification-sync";
 import { SidebarNavFallback } from "@/components/layout/nav-fallbacks";
 import { SidebarNav } from "@/components/layout/sidebar-nav";
 import { ThemeSync } from "@/components/theme/theme-sync";
@@ -63,6 +64,7 @@ async function ShellNotices() {
   const data = await getShellData();
   return (
     <>
+      {data.status === "ready" && data.viewer ? <NotificationSync profileId={data.viewer.id} /> : null}
       {data.prefs ? (
         <ThemeSync theme={data.prefs.theme} language={data.prefs.language} autoplay={data.prefs.autoplay} muted={data.prefs.muted} />
       ) : null}
