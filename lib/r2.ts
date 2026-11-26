@@ -4,10 +4,12 @@ import {
   DeleteObjectsCommand,
   GetObjectCommand,
   HeadObjectCommand,
+  ListObjectsV2Command,
   PutObjectCommand,
   S3Client,
 } from "@aws-sdk/client-s3";
 import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
+import type { ListedPage } from "@/lib/admin/usage";
 import { hasClipObjectKeyShape, isOwnedObjectKey } from "@/lib/video";
 
 export function r2Configured() {
@@ -141,4 +143,18 @@ export async function deleteObjects(keys: string[], ownerId: string) {
     for (const item of result.Errors ?? []) if (item.Key) failed.push(item.Key);
   }
   return { deleted, failed };
+}
+
+/**
+ * One page (up to 1000 objects) of the bucket listing, for the owner-only storage figures in the admin area. Only keys and
+ * sizes are returned. Cloudflare bills a listing as a Class A operation, so callers cache the totals (lib/admin/r2-usage.ts).
+ */
+export async function listObjectsPage(token: string | null): Promise<ListedPage> {
+  const response = await client().send(
+    new ListObjectsV2Command({ Bucket: bucket(), ContinuationToken: token ?? undefined, MaxKeys: 1000 }),
+  );
+  return {
+    objects: (response.Contents ?? []).map((item) => ({ key: item.Key ?? "", size: item.Size ?? 0 })),
+    next: response.IsTruncated ? (response.NextContinuationToken ?? null) : null,
+  };
 }

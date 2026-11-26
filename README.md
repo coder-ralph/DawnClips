@@ -117,6 +117,23 @@ Settings has eight sections: Public profile, Sign-in & security, Blocked, restri
 
 Sign-in & security is built in DawnClips on top of Clerk's user and session APIs: change email (a 6-digit code is sent to the new address, which becomes primary only after it is verified), connect or disconnect Google (never the last way to sign in), see where you are signed in, and sign out one device or all of them. Clerk may ask for a fresh sign-in confirmation before a sensitive change. This needs email verification code enabled in the Clerk dashboard (see above).
 
+### Admin dashboard (owner only)
+
+`/admin` is a private Overview page for the owner: total users, published clips, photo posts, comments, R2 storage use, a status pill and recent activity. It reads the existing Supabase and R2 setup; there are no migrations and no admin API routes.
+
+Setup: set `ADMIN_USER_ID` (server-only, required) to your Clerk user ID (Clerk dashboard → Users → your user, `user_...`). Optionally set `R2_FREE_ALLOWANCE_GB` (default `10`). Restart or redeploy after changing either. `SUPABASE_SERVICE_ROLE_KEY` and the four `R2_*` variables are used as before; the R2 token must be allowed to list objects.
+
+Who can open it: only the one Clerk user whose ID equals `ADMIN_USER_ID`. If the variable is missing, empty or not shaped like a Clerk user ID (a list or `*` is not understood), nobody can open it. Signed-out visitors are redirected to sign in; any other signed-in account gets the ordinary "not found" page (HTTP 404). The check is made separately in `proxy.ts` (real redirect and 404 status), in the admin layout, in every page section, in every data function and in the refresh Server Action, and the service-role client is only created after it passes. `/admin` is `noindex` and disallowed in `robots.txt`.
+
+How the numbers are made:
+
+- Users: profiles that are not fully deleted. Clips: published videos (any visibility). Photo posts: published photo posts. Comments: comments that are not deleted. Each is its own count query, run together; one that fails shows "Could not load" on its own card, never 0.
+- R2 storage: the whole bucket is listed (`ListObjectsV2`, 1000 objects per request) and summed, with a split by first path segment (clips, posts, comment-images, other). The result is cached for one hour (listing is a Class A operation) and the owner can press Refresh (once a minute). If the listing stops at its limit (500 requests or 25 seconds) the size and the object count are both shown as partial ("Partial result", "≥"), never as exact totals.
+- The percentage and remaining space compare the current size with the allowance in decimal GB (an assumption; Cloudflare does not state the unit). Cloudflare bills the average of each day's peak over the month (GB-month), which the S3 API cannot report, so that row says "Unavailable" and the percentage is labelled an estimate. Showing the real GB-month would need Cloudflare's GraphQL Analytics API and an API token, which is not set up.
+- Status pill: "All monitored services operational" covers only what is checked (the database counts and the R2 listing), not the whole application.
+
+Limits: the dashboard has been tested with mocks and a browser harness (fake Clerk, Supabase and R2), not against real services; recent activity covers new users, published videos and published photo posts only; adding a page to `config/admin.ts` shows the navigation automatically.
+
 ### Local development
 
 ```bash
