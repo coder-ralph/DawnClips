@@ -119,7 +119,7 @@ Sign-in & security is built in DawnClips on top of Clerk's user and session APIs
 
 ### Admin dashboard (owner only)
 
-`/admin` is a private Overview page for the owner: total users, published clips, photo posts, comments, R2 storage use, a status pill and recent activity. It reads the existing Supabase and R2 setup; there are no migrations and no admin API routes.
+`/admin` is a private Overview page for the owner: total users, published clips, photo posts, comments, R2 storage use, a status pill and recent activity. It reads the existing Supabase and R2 setup and has no admin API routes. The Overview needs no migration; the Settings page (below) needs `supabase/schema-phase20.sql`.
 
 Setup: set `ADMIN_USER_ID` (server-only, required) to your Clerk user ID (Clerk dashboard → Users → your user, `user_...`). Optionally set `R2_FREE_ALLOWANCE_GB` (default `10`). Restart or redeploy after changing either. `SUPABASE_SERVICE_ROLE_KEY` and the four `R2_*` variables are used as before; the R2 token must be allowed to list objects.
 
@@ -131,6 +131,17 @@ How the numbers are made:
 - R2 storage: the whole bucket is listed (`ListObjectsV2`, 1000 objects per request) and summed, with a split by first path segment (clips, posts, comment-images, other). The result is cached for one hour (listing is a Class A operation) and the owner can press Refresh (once a minute). If the listing stops at its limit (500 requests or 25 seconds) the size and the object count are both shown as partial ("Partial result", "≥"), never as exact totals.
 - The percentage and remaining space compare the current size with the allowance in decimal GB (an assumption; Cloudflare does not state the unit). Cloudflare bills the average of each day's peak over the month (GB-month), which the S3 API cannot report, so that row says "Unavailable" and the percentage is labelled an estimate. Showing the real GB-month would need Cloudflare's GraphQL Analytics API and an API token, which is not set up.
 - Status pill: "All monitored services operational" covers only what is checked (the database counts and the R2 listing), not the whole application.
+
+#### Settings: storage limit, alerts and upload pause
+
+Open the avatar menu → **Settings** (`/admin/settings`). Run `supabase/schema-phase20.sql` once first (one server-only table, `admin_settings`; until then the Overview works as before and Settings shows a notice and cannot save).
+
+- **Storage usage limit**: your own limit (MB or GB). Empty uses the default, which is `R2_FREE_ALLOWANCE_GB` (10 GB). So the variable stays in Vercel as the default, and a limit set here (for example 5 GB) wins over it. The Overview then shows the usage against your limit and names the free allowance beside it.
+- **When storage limit is reached**: *Send alert only*, or *Send alert and block new uploads*. Blocking refuses new videos, photo posts and comment images (`503`, "Uploads are paused for now") when the storage is at the limit or the upload would take it past the limit. Uploads that already started can finish, and nothing is deleted. Profile pictures live in Clerk, not R2, and are not affected. The check is made on the server in the three upload-start routes, so it cannot be bypassed from the browser.
+- **Send alert → Web browser notification**: a Web Push to the browsers where you turned it on ("Send test" checks it). It needs the VAPID keys above and uses the same browser permission and subscription as your DawnClips notifications.
+- **Storage warning**: an earlier level that sends a reminder before the limit (must be lower than the limit).
+
+How it works: every part reads one stored measurement of the bucket (totals only), which is refreshed when it is older than 2 minutes (30 seconds when usage is within 10% of the limit; older buckets are measured less often, up to once an hour, because each 1000 objects is one Class A operation), when an upload is published, and when you press Refresh. Each alert is sent once per crossing and sent again only after usage has dropped below the level and crossed it again. An alert that reached no browser is retried at the next measurement. If the settings cannot be read, uploads are allowed (the pause fails open). Measurements run only while something uses them (the pause or alerts is on), plus when you open the Overview.
 
 Limits: the dashboard has been tested with mocks and a browser harness (fake Clerk, Supabase and R2), not against real services; recent activity covers new users, published videos and published photo posts only; adding a page to `config/admin.ts` shows the navigation automatically.
 

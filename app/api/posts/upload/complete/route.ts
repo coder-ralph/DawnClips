@@ -1,9 +1,11 @@
 import { auth } from "@clerk/nextjs/server";
+import { after } from "next/server";
 import { postMediaKeys } from "@/lib/media";
 import { discardPhotoPost } from "@/lib/media-cleanup";
 import { verifyUploadedImage } from "@/lib/post-media";
 import { ensureCurrentProfile } from "@/lib/profile";
 import { r2Configured } from "@/lib/r2";
+import { noteUploadPublished } from "@/lib/storage-guard";
 import { createAdminSupabaseClient } from "@/lib/supabase/admin";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
 import { postUploadCompleteSchema } from "@/lib/validations/post";
@@ -100,5 +102,7 @@ export async function POST(request: Request) {
     .select("id")
     .single();
   if (published.error) return Response.json({ error: "Could not publish the post." }, { status: 500 });
+  // The storage just grew: look again (after the response is sent) so a limit or warning level is reported at once.
+  after(noteUploadPublished);
   return Response.json({ id: published.data.id, status: "published" });
 }

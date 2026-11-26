@@ -1,6 +1,7 @@
 import "server-only";
 import { cache } from "react";
 import { assertOwner } from "@/lib/admin/auth";
+import { logDbError } from "@/lib/db-log";
 import { createAdminSupabaseClient } from "@/lib/supabase/admin";
 
 export type Metric = { ok: true; value: number } | { ok: false };
@@ -32,6 +33,7 @@ export const getOverviewStats = cache(async (): Promise<OverviewStats> => {
   const count = async (query: PromiseLike<{ count: number | null; error: unknown }>): Promise<Metric> => {
     try {
       const { count: value, error } = await query;
+      if (error) logDbError("[admin] count failed", error as { code?: string | null; message?: string | null });
       return error || typeof value !== "number" ? failed : { ok: true, value };
     } catch {
       return failed;

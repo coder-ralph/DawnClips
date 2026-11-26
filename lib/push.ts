@@ -2,7 +2,7 @@ import "server-only";
 import * as webpush from "web-push";
 import { siteConfig } from "@/config/site";
 import { logDbError } from "@/lib/db-log";
-import { pushPayload, type PushNotice } from "@/lib/push-message";
+import { pushPayload, type PushNotice, type PushPayload } from "@/lib/push-message";
 import { createAdminSupabaseClient } from "@/lib/supabase/admin";
 
 /**
@@ -82,6 +82,47 @@ export async function deliverPendingPush() {
     if (gone.length > 0) await forgetSubscriptions(gone);
   } catch (caught) {
     console.error("Push delivery failed", { name: caught instanceof Error ? caught.name : "unknown" });
+  }
+}
+
+/**
+ * Sends one message straight to every browser a person has subscribed, outside the notifications table (used for the
+ * owner's storage alerts, which are not social notifications). Resolves to how many browsers accepted it; never throws.
+ */
+export async function sendPushToProfile(profileId: string, payload: PushPayload): Promise<number> {
+  try {
+    if (!configure()) return 0;
+    const admin = createAdminSupabaseClient();
+    if (!admin) return 0;
+    const found = await admin.from("push_subscriptions").select("id, endpoint, p256dh, auth").eq("profile_id", profileId);
+    if (found.error) {
+      logDbError("Push lookup failed", found.error);
+      return 0;
+    }
+    const body = JSON.stringify(payload);
+    const gone: string[] = [];
+    let delivered = 0;
+    await Promise.all(
+      ((found.data ?? []) as Subscription[]).map(async (subscription) => {
+        try {
+          await webpush.sendNotification(
+            { endpoint: subscription.endpoint, keys: { p256dh: subscription.p256dh, auth: subscription.auth } },
+            body,
+            { TTL: 3600, urgency: "normal", topic: payload.tag.replace(/[^A-Za-z0-9_-]/g, "").slice(0, 32) || undefined },
+          );
+          delivered += 1;
+        } catch (caught) {
+          const status = (caught as { statusCode?: number }).statusCode;
+          if (status === 404 || status === 410) gone.push(subscription.id);
+          else console.error("Push send failed", { status: status ?? null });
+        }
+      }),
+    );
+    if (gone.length > 0) await forgetSubscriptions(gone);
+    return delivered;
+  } catch (caught) {
+    console.error("Push delivery failed", { name: caught instanceof Error ? caught.name : "unknown" });
+    return 0;
   }
 }
 

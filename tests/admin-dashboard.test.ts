@@ -264,7 +264,7 @@ describe("storage figures are cached, configurable and honest", () => {
     assert.match(source, /"use cache";\s*\n\s*cacheLife\(\{ stale: 60, revalidate: 3600, expire: 86400 \}\);\s*\n\s*cacheTag\(R2_USAGE_TAG\)/);
     assert.equal(R2_USAGE_TAG, "admin-r2-usage");
     assert.match(read("config/admin.ts"), /R2_USAGE_CACHE_SECONDS = 3600/);
-    const cached = source.slice(source.indexOf("async function listBucketUsage"), source.indexOf("export const getR2Usage"));
+    const cached = source.slice(source.indexOf("async function listBucketUsage"), source.indexOf("async function storedUsage"));
     assert.doesNotMatch(cached, /auth\(|headers\(|cookies\(|catch/, "no request data inside, and nothing swallows the error");
   });
   test("the card marks a partial listing in the size, the share, the remaining amount and the object count", () => {
@@ -280,7 +280,7 @@ describe("storage figures are cached, configurable and honest", () => {
     assert.ok(gbMonth.includes("Unavailable") && !/format|usage\./.test(gbMonth.replace("usage", "")), "current size is never labelled as GB-month usage");
   });
   test("the allowance comes from one setting, documented, with no admin value in the example file's public section", () => {
-    assert.match(read("components/admin/r2-card.tsx"), /allowanceBytes\(process\.env\.R2_FREE_ALLOWANCE_GB\)/);
+    assert.match(read("lib/admin/storage-monitor.ts"), /allowanceBytes\(process\.env\.R2_FREE_ALLOWANCE_GB\)/);
     const env = read(".env.example");
     assert.match(env, /^ADMIN_USER_ID=$/m);
     assert.match(env, /^R2_FREE_ALLOWANCE_GB=$/m);

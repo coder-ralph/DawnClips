@@ -6,6 +6,7 @@ import { discardPhotoPost, sweepStalePhotoPosts } from "@/lib/media-cleanup";
 import { ensureCurrentProfile } from "@/lib/profile";
 import { createUploadUrl, r2Configured } from "@/lib/r2";
 import { createAdminSupabaseClient } from "@/lib/supabase/admin";
+import { uploadsPausedResponse } from "@/lib/storage-guard";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
 import { postInitiateSchema } from "@/lib/validations/post";
 
@@ -21,6 +22,10 @@ export async function POST(request: Request) {
 
   const parsed = postInitiateSchema.safeParse(await request.json().catch(() => null));
   if (!parsed.success) return Response.json({ error: parsed.error.issues[0]?.message ?? "Invalid post." }, { status: 400 });
+
+  // The owner can pause new uploads when the R2 storage limit is reached (/admin/settings).
+  const paused = await uploadsPausedResponse(parsed.data.files.reduce((total, file) => total + file.size, 0));
+  if (paused) return paused;
 
   const profile = await ensureCurrentProfile();
   if (profile.status !== "ready") return Response.json({ error: "Create a profile before posting." }, { status: 409 });
