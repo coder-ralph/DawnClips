@@ -21,6 +21,7 @@ const phase16Url = new URL("../supabase/schema-phase16.sql", import.meta.url);
 const phase17Url = new URL("../supabase/schema-phase17.sql", import.meta.url);
 const phase18Url = new URL("../supabase/schema-phase18.sql", import.meta.url);
 const phase19Url = new URL("../supabase/schema-phase19.sql", import.meta.url);
+const phase20Url = new URL("../supabase/schema-phase20.sql", import.meta.url);
 
 let dbPromise: Promise<Db | null> | null = null;
 function openDb(): Promise<Db | null> {
@@ -139,7 +140,8 @@ test("phase 15 to 18 are part of schema.sql, phase 19 is the end of it, and all 
   assert.ok(schema.includes(phase16.trimEnd()), "schema.sql must contain schema-phase16.sql as written");
   assert.ok(schema.includes(phase17.trimEnd()), "schema.sql must contain schema-phase17.sql as written");
   assert.ok(schema.includes(phase18.trimEnd()), "schema.sql must contain schema-phase18.sql as written");
-  assert.ok(schema.trimEnd().endsWith(phase19.trimEnd()), "schema.sql must end with schema-phase19.sql");
+  assert.ok(schema.includes(phase19.trimEnd()), "schema.sql must contain schema-phase19.sql as written");
+  assert.ok(schema.trimEnd().endsWith(readFileSync(phase20Url, "utf8").trimEnd()), "schema.sql must end with schema-phase20.sql");
   assert.ok(schema.indexOf(phase.trimEnd()) < schema.indexOf(phase16.trimEnd()), "phase 16 comes after phase 15");
   assert.ok(schema.indexOf(phase16.trimEnd()) < schema.lastIndexOf(phase17.trimEnd()), "phase 17 comes after phase 16");
   assert.ok(schema.lastIndexOf(phase17.trimEnd()) < schema.lastIndexOf(phase18.trimEnd()), "phase 18 comes after phase 17");

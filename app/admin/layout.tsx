@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { auth, currentUser } from "@clerk/nextjs/server";
 import { notFound, redirect } from "next/navigation";
 import { Suspense } from "react";
+import { ToastProvider } from "@/components/ui/toast";
 import { AdminHeader } from "@/components/admin/admin-header";
 import { AdminFrameSkeleton } from "@/components/admin/skeletons";
 import { AdminAccessError, assertOwner } from "@/lib/admin/auth";
@@ -37,12 +38,14 @@ async function OwnerFrame({ children }: { children: React.ReactNode }) {
 
 export default function AdminLayout({ children }: { children: React.ReactNode }) {
   return (
-    <div className="min-h-dvh bg-background text-foreground">
-      <div className="mx-auto w-full max-w-5xl px-4 pb-10 pt-4 md:px-6">
-        <Suspense fallback={<AdminFrameSkeleton />}>
-          <OwnerFrame>{children}</OwnerFrame>
-        </Suspense>
+    <ToastProvider>
+      <div className="min-h-dvh bg-background text-foreground">
+        <div className="mx-auto w-full max-w-5xl px-4 pb-10 pt-4 md:px-6">
+          <Suspense fallback={<AdminFrameSkeleton />}>
+            <OwnerFrame>{children}</OwnerFrame>
+          </Suspense>
+        </div>
       </div>
-    </div>
+    </ToastProvider>
   );
 }

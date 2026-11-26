@@ -321,8 +321,10 @@ describe("schema-phase19.sql", () => {
       await db.close();
     }
   });
-  test("is the end of schema.sql, exactly as written", () => {
-    assert.ok(read("supabase/schema.sql").trimEnd().endsWith(phase.trimEnd()));
+  test("is part of schema.sql, exactly as written (phase 20 follows it)", () => {
+    const schema = read("supabase/schema.sql");
+    assert.ok(schema.includes(phase.trimEnd()));
+    assert.ok(schema.lastIndexOf(phase.trimEnd()) < schema.lastIndexOf(read("supabase/schema-phase20.sql").trimEnd()));
     assert.match(read("README.md"), /schema-phase19\.sql/);
   });
 });

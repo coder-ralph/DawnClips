@@ -1,8 +1,11 @@
+import Link from "next/link";
 import { RefreshStorageButton } from "@/components/admin/refresh-storage-button";
 import { RelativeTime } from "@/components/ui/relative-time";
 import { ownerOrNotFound } from "@/lib/admin/auth";
-import { allowanceBytes, formatAllowance, formatBytes, formatCount, usedShare } from "@/lib/admin/format";
+import { formatBytes, formatCount, usedShare } from "@/lib/admin/format";
 import { getR2Usage } from "@/lib/admin/r2-usage";
+import { getStorageConfig } from "@/lib/admin/storage-config";
+import { formatLimit, storageLevel } from "@/lib/admin/storage-settings";
 import type { PrefixName } from "@/lib/admin/usage";
 import { cn } from "@/lib/utils";
 
@@ -39,7 +42,7 @@ function Row({ label, children }: { label: string; children: React.ReactNode }) 
 
 export async function R2Card() {
   await ownerOrNotFound();
-  const result = await getR2Usage();
+  const [result, config] = await Promise.all([getR2Usage(), getStorageConfig()]);
   const shell = "min-w-0 rounded-xl border bg-card p-4";
 
   if (result.state !== "ok") {
@@ -59,15 +62,19 @@ export async function R2Card() {
   }
 
   const { usage } = result;
-  const allowance = allowanceBytes(process.env.R2_FREE_ALLOWANCE_GB);
+  // The limit in force: the owner's own (Settings), or else the free allowance from R2_FREE_ALLOWANCE_GB.
+  const allowance = config.limitBytes;
+  const custom = config.limitSource === "custom";
   const share = usedShare(usage.totalBytes, allowance);
+  const level = storageLevel(usage.totalBytes, config.settings, config.defaultLimitBytes);
+  const pausing = config.settings.action === "block_uploads" && share.level === "over";
   const partial = !usage.complete;
   // A lower bound cannot say "within": only "over" is certain. Partial figures are always called partial, never exact.
   const chip =
-    share.level === "over" ? <Chip tone="danger">Over free allowance</Chip>
+    share.level === "over" ? <Chip tone="danger">{custom ? "Over limit" : "Over free allowance"}</Chip>
     : partial ? <Chip tone="accent">Partial result</Chip>
-    : share.level === "approaching" ? <Chip tone="accent">Approaching allowance</Chip>
-    : <Chip tone="success">Within free allowance</Chip>;
+    : share.level === "approaching" || level === "warning" ? <Chip tone="accent">{custom ? "Approaching limit" : "Approaching allowance"}</Chip>
+    : <Chip tone="success">{custom ? "Within limit" : "Within free allowance"}</Chip>;
 
   return (
     <section aria-labelledby="r2-title" className={shell}>
@@ -83,19 +90,25 @@ export async function R2Card() {
 
       <div
         role="progressbar"
-        aria-label="Share of the free storage allowance in use"
+        aria-label={custom ? "Share of the storage limit in use" : "Share of the free storage allowance in use"}
         aria-valuemin={0}
         aria-valuemax={100}
         aria-valuenow={Math.round(share.percent)}
-        aria-valuetext={`${partial ? "at least " : ""}${share.label} of ${formatAllowance(allowance)}`}
+        aria-valuetext={`${partial ? "at least " : ""}${share.label} of ${formatLimit(allowance)}`}
         className="mt-3 h-2 overflow-hidden rounded-full bg-active"
       >
         <div className={cn("h-full rounded-full", share.level === "over" ? "bg-danger" : "bg-accent")} style={{ width: `${share.barPercent}%` }} />
       </div>
       <div className="mt-2 flex items-center justify-between gap-3 text-xs text-muted">
-        <span>{partial ? "≥ " : ""}{share.label} of {formatAllowance(allowance)}</span>
+        <span>{partial ? "≥ " : ""}{share.label} of {formatLimit(allowance)}{custom ? " limit" : ""}</span>
         <span>{partial ? "≤ " : ""}{formatBytes(share.remainingBytes)} remaining</span>
       </div>
+
+      {pausing ? (
+        <p role="note" className="mt-3 rounded-lg bg-danger-soft px-3 py-2 text-xs text-danger">
+          New uploads are paused. Raise the limit or free up space in <Link href="/admin/settings" className="font-semibold underline">Settings</Link> to resume them.
+        </p>
+      ) : null}
 
       {partial ? (
         <p role="note" className="mt-3 rounded-lg bg-accent-soft px-3 py-2 text-xs text-accent-text">
@@ -127,12 +140,15 @@ export async function R2Card() {
 
       <div className="mt-2 flex flex-wrap items-center justify-between gap-x-3 gap-y-1 border-t pt-3 text-xs text-muted">
         <span>
-          Cached · listed <RelativeTime value={usage.computedAt} />
+          Listed <RelativeTime value={usage.computedAt} />
         </span>
         <RefreshStorageButton />
       </div>
       <p className="mt-2 text-[11px] leading-4 text-muted">
-        Current size compared with the free GB-month allowance: an estimate, not the billed amount.
+        {custom
+          ? `Current size compared with your ${formatLimit(allowance)} limit (the free allowance is ${formatLimit(config.defaultLimitBytes)}). Not the billed amount. `
+          : "Current size compared with the free GB-month allowance: an estimate, not the billed amount. "}
+        <Link href="/admin/settings" className="font-medium text-accent-text hover:underline">Limit and alerts</Link>
       </p>
     </section>
   );
