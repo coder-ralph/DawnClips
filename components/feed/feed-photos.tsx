@@ -4,6 +4,7 @@ import { Images } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { SeededLink } from "@/components/feed/seeded-link";
 import { PhotoCarousel } from "@/components/post/photo-carousel";
+import { LoadingImage } from "@/components/ui/loading-image";
 import { carouselRatio } from "@/lib/carousel";
 import { cachedPostMedia, loadPostMedia } from "@/lib/post-media-client";
 import { clipPath } from "@/lib/routes";
@@ -25,9 +26,7 @@ function PhotoPreview({ clip, title }: { clip: FeedClip; title: string }) {
       style={{ aspectRatio: String(cover ? carouselRatio(cover.width, cover.height) : 1), maxHeight: "min(80dvh, 720px)" }}
     >
       {cover ? (
-        // Signed R2 URLs are per viewer and expire, so next/image optimisation does not apply.
-        // eslint-disable-next-line @next/next/no-img-element
-        <img src={cover.url} alt="" width={cover.width} height={cover.height} loading="lazy" decoding="async" className="h-full w-full object-contain" />
+        <LoadingImage src={cover.url} alt="" width={cover.width} height={cover.height} loading="lazy" decoding="async" className="h-full w-full object-contain" />
       ) : (
         <span className="flex h-full w-full items-center justify-center text-muted">
           <Images aria-hidden="true" className="h-8 w-8" />
@@ -62,7 +61,7 @@ export function FeedPhotos({ clip, title }: { clip: FeedClip; title: string }) {
       const result = await loadPostMedia(clip.id, fresh);
       if (!result || result.length < 2) return;
       // The cover keeps the URL the card already loaded (it is in the browser cache), so the first photo does not flash.
-      setImages(withLoadedCover(result, { id: clip.id, kind: "photo", title: "", imageUrl: null, cover: clip.cover }));
+      setImages(withLoadedCover(result, { cover: clip.cover }));
     },
     [clip.id, clip.cover],
   );

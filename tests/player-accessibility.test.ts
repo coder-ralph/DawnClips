@@ -30,7 +30,7 @@ test("the player's icon controls have descriptive names that match their tooltip
   assert.match(source, /const soundLabel = audioLabel\(\{ muted, volume, playing \}\)/);
   assert.match(source, /aria-label=\{soundLabel\}\s*title=\{soundLabel\}/);
   assert.match(source, /aria-label="Adjust volume"/);
-  assert.match(source, /aria-label=\{loading \? "Loading video" : "Play video"\}/);
+  assert.match(source, /aria-label=\{stalled \? "Loading video" : "Play video"\}/);
   assert.match(source, /aria-label=\{`Playback speed \$\{rateLabel\(rate\)\}`\}\s*title=\{`Playback speed \$\{rateLabel\(rate\)\}`\}/);
   // The speed button opens a popup, so it reports whether it is open.
   assert.match(source, /aria-expanded=\{menu === "speed"\}/);

@@ -2,10 +2,12 @@
 
 import { ChevronLeft, ChevronRight, Loader2, Maximize, Minimize, Pause, Play, Volume1, Volume2, VolumeX } from "lucide-react";
 import { useEffect, useImperativeHandle, useRef, useState, useSyncExternalStore } from "react";
+import { MediaSpinner } from "@/components/ui/media-spinner";
 import { audioLabel, playLabel } from "@/lib/a11y-labels";
 import { forgetPlayback, fetchPlayback, getCachedPlayback, rememberPlayback, type Playback } from "@/lib/playback-cache";
 import { isEditableTarget, playerShortcut } from "@/lib/player-keys";
 import { getSessionSound, requestFullscreenResume, setSessionSound, takeFullscreenResume, useMutedPreference } from "@/lib/player-prefs";
+import { useDelayedFlag } from "@/lib/use-delayed";
 import { formatDuration } from "@/lib/video";
 import { cn } from "@/lib/utils";
 
@@ -180,7 +182,10 @@ export function VideoPlayer({
   const [progress, setProgress] = useState(0);
   const [duration, setDuration] = useState(0);
   const [error, setError] = useState("");
-  const [loading, setLoading] = useState(false);
+  // True while the person is waiting for the video (the playback address, the first bytes, or a stall while playing).
+  // The spinner only appears if the wait lasts: nothing flashes on a fast connection.
+  const [waiting, setWaiting] = useState(false);
+  const stalled = useDelayedFlag(waiting);
   const [recent, setRecent] = useState(false);
   const [fullscreen, setFullscreen] = useState(false);
   const canFullscreen = useSyncExternalStore(subscribeNothing, fullscreenSupported, () => false);
@@ -424,22 +429,17 @@ export function VideoPlayer({
 
   async function loadSource(force = false) {
     if (playbackRef.current && !force) return playbackRef.current;
-    setLoading(true);
     setError("");
-    try {
-      // One shared request per clip: a card and the viewer opened from it never ask twice.
-      const result = await fetchPlayback(clipId, force || needFresh.current);
-      needFresh.current = false;
-      if ("error" in result) {
-        setError(result.error === "network" ? "Could not reach the video. Check your connection." : "This video cannot be played.");
-        return null;
-      }
-      setPlayback(result.playback);
-      attachSource(result.playback);
-      return result.playback;
-    } finally {
-      setLoading(false);
+    // One shared request per clip: a card and the viewer opened from it never ask twice.
+    const result = await fetchPlayback(clipId, force || needFresh.current);
+    needFresh.current = false;
+    if ("error" in result) {
+      setError(result.error === "network" ? "Could not reach the video. Check your connection." : "This video cannot be played.");
+      return null;
     }
+    setPlayback(result.playback);
+    attachSource(result.playback);
+    return result.playback;
   }
 
   /**
@@ -448,6 +448,15 @@ export function VideoPlayer({
    * sound" setting. If the browser refuses sound, it retries muted instead of showing an error.
    */
   async function play(fromGesture = false) {
+    setWaiting(true);
+    try {
+      await startPlayback(fromGesture);
+    } finally {
+      setWaiting(false);
+    }
+  }
+
+  async function startPlayback(fromGesture: boolean) {
     setError("");
     const source = await loadSource();
     const video = videoRef.current;
@@ -719,7 +728,7 @@ export function VideoPlayer({
   const VolumeIcon = muted || volume === 0 ? VolumeX : volume < 0.5 ? Volume1 : Volume2;
   const soundLabel = audioLabel({ muted, volume, playing });
 
-  return (
+  const player = (
     <div
       ref={containerRef}
       role="group"
@@ -753,7 +762,17 @@ export function VideoPlayer({
             setPlaying(true);
             playStamp.current = performance.now();
           }}
+          onWaiting={(event) => {
+            if (!event.currentTarget.paused) setWaiting(true);
+          }}
+          onStalled={(event) => {
+            if (!event.currentTarget.paused) setWaiting(true);
+          }}
+          onPlaying={() => setWaiting(false)}
+          onCanPlay={() => setWaiting(false)}
+          onSeeked={() => setWaiting(false)}
           onPause={() => {
+            setWaiting(false);
             setPlaying(false);
             if (playStamp.current !== null) {
               watchedMs.current += performance.now() - playStamp.current;
@@ -781,6 +800,7 @@ export function VideoPlayer({
           }}
           onDurationChange={() => setDuration(videoRef.current?.duration || 0)}
           onError={() => {
+            setWaiting(false);
             const expired = Boolean(playback?.expiresAt && new Date(playback.expiresAt).getTime() < Date.now());
             if (expired || !retried.current) {
               // An expired URL, or a derived one that did not work: ask the API once for a fresh URL and carry on.
@@ -800,13 +820,15 @@ export function VideoPlayer({
           <button
             type="button"
             onClick={() => void play(true)}
-            aria-label={loading ? "Loading video" : "Play video"}
-            title={loading ? "Loading video" : "Play video"}
+            aria-label={stalled ? "Loading video" : "Play video"}
+            title={stalled ? "Loading video" : "Play video"}
             className="absolute left-1/2 top-1/2 flex h-14 w-14 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full bg-black/60 text-white backdrop-blur-sm transition-transform hover:scale-105 focus-visible:outline-white"
           >
-            {loading ? <Loader2 aria-hidden="true" className="h-6 w-6 animate-spin" /> : <Play aria-hidden="true" className="ml-0.5 h-6 w-6" fill="currentColor" />}
+            {stalled ? <Loader2 aria-hidden="true" className="h-6 w-6 animate-spin" /> : <Play aria-hidden="true" className="ml-0.5 h-6 w-6" fill="currentColor" />}
           </button>
         ) : null}
+
+        {stalled && playing && !error ? <MediaSpinner label="Loading video" /> : null}
 
         {error ? (
           <div role="alert" className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-black/70 px-4 text-center">
@@ -973,4 +995,9 @@ export function VideoPlayer({
       </div>
     </div>
   );
+
+  // Full screen lifts the player out of the page, which would collapse the card around it: the cards below would move up
+  // under it, and the feed would take that for the card having scrolled away. A box of the same size stays in its place.
+  if (viewer) return player;
+  return <div className={cn("w-full", fullscreen && "aspect-video")}>{player}</div>;
 }
