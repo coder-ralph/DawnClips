@@ -1,10 +1,11 @@
 "use client";
 
-import { Loader2, Pause, Play, Volume1, Volume2, VolumeX } from "lucide-react";
-import { useEffect, useImperativeHandle, useRef, useState } from "react";
+import { ChevronLeft, ChevronRight, Loader2, Maximize, Minimize, Pause, Play, Volume1, Volume2, VolumeX } from "lucide-react";
+import { useEffect, useImperativeHandle, useRef, useState, useSyncExternalStore } from "react";
 import { audioLabel, playLabel } from "@/lib/a11y-labels";
 import { forgetPlayback, fetchPlayback, getCachedPlayback, rememberPlayback, type Playback } from "@/lib/playback-cache";
-import { getSessionSound, setSessionSound, useMutedPreference } from "@/lib/player-prefs";
+import { isEditableTarget, playerShortcut } from "@/lib/player-keys";
+import { getSessionSound, requestFullscreenResume, setSessionSound, takeFullscreenResume, useMutedPreference } from "@/lib/player-prefs";
 import { formatDuration } from "@/lib/video";
 import { cn } from "@/lib/utils";
 
@@ -37,6 +38,23 @@ function mayPlayWithSound() {
 }
 
 const rateLabel = (rate: number) => `${rate}x`;
+
+type FullscreenVideo = HTMLVideoElement & { webkitEnterFullscreen?: () => void };
+
+const subscribeNothing = () => () => undefined;
+/** Full screen is offered where the browser has it: the Fullscreen API, or the native player on an iPhone. */
+const fullscreenSupported = () =>
+  typeof document !== "undefined" && (Boolean(document.fullscreenEnabled) || "webkitEnterFullscreen" in HTMLVideoElement.prototype);
+
+/** White text with a soft shadow, so the time and speed stay readable over a bright picture. */
+const controlText = "font-sans text-white [text-shadow:0_1px_2px_rgb(0_0_0/0.65)]";
+
+/** Previous / next arrows on the left and right edge of the picture. */
+const arrowButton =
+  "absolute top-1/2 z-10 flex h-11 w-11 -translate-y-1/2 items-center justify-center rounded-full bg-black/55 text-white backdrop-blur-sm transition-opacity hover:bg-black/75 focus-visible:outline-white disabled:cursor-default disabled:hover:bg-black/55";
+
+/** Where the arrows lead. A missing handler shows that arrow dimmed and disabled (nothing before / after this clip). */
+export type PlayerNavigation = { onPrevious?: () => void; onNext?: () => void };
 
 /** Vertical volume track (Threads style). Drag, click or use the arrow keys. */
 function VerticalVolume({ value, onChange }: { value: number; onChange: (next: number) => void }) {
@@ -97,6 +115,8 @@ export function VideoPlayer({
   startAt = 0,
   controllerRef,
   variant = "inline",
+  bleed = false,
+  navigation,
 }: {
   clipId: string;
   title: string;
@@ -117,6 +137,10 @@ export function VideoPlayer({
   controllerRef?: React.Ref<PlayerController>;
   /** "viewer" fills its parent (media viewer); "inline" is a 16:9 card. */
   variant?: "inline" | "viewer";
+  /** Inline only: on a phone the picture runs to both screen edges, without rounded corners (from `sm` up it is a rounded card). */
+  bleed?: boolean;
+  /** Viewer only: Previous / Next video arrows at the left and right edge of the picture. */
+  navigation?: PlayerNavigation | null;
 }) {
   const containerRef = useRef<HTMLDivElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
@@ -158,6 +182,8 @@ export function VideoPlayer({
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
   const [recent, setRecent] = useState(false);
+  const [fullscreen, setFullscreen] = useState(false);
+  const canFullscreen = useSyncExternalStore(subscribeNothing, fullscreenSupported, () => false);
   const viewer = variant === "viewer";
 
   /** Sends how long this play session lasted so creators can see watch time in Insights. */
@@ -522,6 +548,26 @@ export function VideoPlayer({
     setMenu(null);
   }
 
+  /** Full screen for the whole player (picture and controls), or the native player where only that exists (iPhone). */
+  async function toggleFullscreen() {
+    const node = containerRef.current;
+    if (!node) return;
+    try {
+      if (document.fullscreenElement === node) await document.exitFullscreen();
+      else if (document.fullscreenEnabled && node.requestFullscreen) await node.requestFullscreen({ navigationUI: "hide" });
+      else (videoRef.current as FullscreenVideo | null)?.webkitEnterFullscreen?.();
+    } catch {
+      // The browser said no (an embed without the fullscreen permission, or no recent click or key press): stay as is.
+    }
+  }
+
+  /** Previous / Next. From full screen, the next player is asked to carry on in full screen (see player-prefs). */
+  function navigate(go?: () => void) {
+    if (!go) return;
+    if (document.fullscreenElement === containerRef.current) requestFullscreenResume();
+    go();
+  }
+
   /** Clicking the picture opens the viewer at this timestamp, or toggles playback. */
   function onSurfaceClick() {
     if (onOpen) {
@@ -568,6 +614,71 @@ export function VideoPlayer({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [active, autoplay, clipId]);
 
+  // Full screen follows the browser: Esc and the system back gesture leave it too. A landscape clip turns a phone
+  // sideways while it is full screen, where the browser allows that (Android Chrome); other browsers ignore the request.
+  useEffect(() => {
+    const node = containerRef.current;
+    const orientation = typeof screen === "undefined" ? undefined : (screen.orientation as (ScreenOrientation & { lock?: (type: string) => Promise<void> }) | undefined);
+    const onChange = () => {
+      const on = document.fullscreenElement === node;
+      setFullscreen(on);
+      try {
+        if (!on) orientation?.unlock?.();
+        else if (videoRef.current && videoRef.current.videoWidth > videoRef.current.videoHeight) void orientation?.lock?.("landscape").catch(() => undefined);
+      } catch {
+        // Orientation lock is optional.
+      }
+    };
+    document.addEventListener("fullscreenchange", onChange);
+    return () => document.removeEventListener("fullscreenchange", onChange);
+  }, []);
+
+  // Coming from Next / Previous while full screen: carry on in full screen.
+  useEffect(() => {
+    const node = containerRef.current;
+    if (!viewer || !node || !takeFullscreenResume()) return;
+    void (async () => {
+      try {
+        // The previous clip's player stays mounted but hidden and would stay on the full screen stack, so one press of
+        // "exit" would only reveal it. Leave full screen first, then enter again with this player.
+        if (document.fullscreenElement && document.fullscreenElement !== node) await document.exitFullscreen();
+        await node.requestFullscreen?.({ navigationUI: "hide" });
+      } catch {
+        // The browser said no (the activation window ran out): stay in the viewer.
+      }
+    })();
+  }, [viewer]);
+
+  // K, M and F work from anywhere on the page, not only while the player has focus: in the viewer always, in a list for
+  // the clip that is active (the one most in view), and for any player that has focus. Never while typing or with a
+  // menu or dialog open (see lib/player-keys.ts). The handlers are read from a ref so they always see the latest state.
+  const actions = useRef({ toggle, toggleMute, toggleFullscreen, poke });
+  useEffect(() => {
+    actions.current = { toggle, toggleMute, toggleFullscreen, poke };
+  });
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      const shortcut = playerShortcut(event);
+      if (!shortcut || isEditableTarget(event.target)) return;
+      if (document.querySelector('[role="menu"], dialog[open]')) return;
+      const node = containerRef.current;
+      // A viewer that was closed can stay mounted but hidden (the router keeps recent pages): it must not react.
+      if (!node || node.getClientRects().length === 0) return;
+      const focusedHere = Boolean(document.activeElement && node.contains(document.activeElement));
+      // While the viewer is open it owns the keyboard, so the card behind it stays quiet.
+      const viewerOpen = Array.from(document.querySelectorAll("[data-media-viewer]")).some((viewerNode) => viewerNode.getClientRects().length > 0);
+      const feedOwns = activeRef.current && !viewerOpen;
+      if (!(viewer || feedOwns || focusedHere)) return;
+      event.preventDefault();
+      actions.current.poke();
+      if (shortcut === "toggle") actions.current.toggle();
+      else if (shortcut === "mute") actions.current.toggleMute();
+      else void actions.current.toggleFullscreen();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [viewer]);
+
   function seekBy(seconds: number) {
     const video = videoRef.current;
     if (!video || !duration) return;
@@ -579,12 +690,8 @@ export function VideoPlayer({
     poke();
     switch (event.key) {
       case " ":
-      case "k":
         event.preventDefault();
         toggle();
-        break;
-      case "m":
-        toggleMute();
         break;
       case "ArrowUp":
       case "ArrowDown": {
@@ -617,15 +724,19 @@ export function VideoPlayer({
       ref={containerRef}
       role="group"
       aria-label={`Video: ${title}`}
-      aria-keyshortcuts="Space K M ArrowLeft ArrowRight ArrowUp ArrowDown"
+      aria-keyshortcuts="Space K M F ArrowLeft ArrowRight ArrowUp ArrowDown"
       tabIndex={0}
       data-visible={showControls}
       onKeyDown={onKeyDown}
       onPointerMove={poke}
       onPointerDown={poke}
-      className={cn("group relative overflow-hidden bg-black text-white outline-offset-2", viewer ? "h-full w-full" : "rounded-xl")}
+      className={cn(
+        "group relative overflow-hidden bg-black font-sans text-white outline-offset-2",
+        viewer || fullscreen ? "h-full w-full" : "",
+        fullscreen ? "flex items-center rounded-none" : viewer ? "" : bleed ? "rounded-none sm:rounded-xl" : "rounded-xl",
+      )}
     >
-      <div className={cn("relative w-full", viewer ? "h-full" : "aspect-video")}>
+      <div className={cn("relative w-full", viewer || fullscreen ? "h-full" : "aspect-video")}>
         <video
           ref={videoRef}
           className={cn("h-full w-full object-contain", onOpen && "cursor-pointer")}
@@ -699,15 +810,46 @@ export function VideoPlayer({
 
         {error ? (
           <div role="alert" className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-black/70 px-4 text-center">
-            <p className="text-sm">{error}</p>
+            <p className="text-base font-medium leading-6 text-white">{error}</p>
             <button
               type="button"
               onClick={() => void play(true)}
-              className="rounded-full border border-white/60 px-4 py-1.5 text-sm font-semibold hover:bg-white/15 focus-visible:outline-white"
+              className="rounded-full border border-white/60 px-4 py-1.5 text-sm font-semibold text-white hover:bg-white/15 focus-visible:outline-white"
             >
               Try again
             </button>
           </div>
+        ) : null}
+
+        {/* Previous / next video, at the left and right edge. Hidden (and not clickable) with the rest of the controls, so a tap on the picture never lands on one by accident. */}
+        {navigation ? (
+          <>
+            {([
+              { key: "previous", label: "Previous video", go: navigation.onPrevious, side: "left-2 sm:left-3", Icon: ChevronLeft },
+              { key: "next", label: "Next video", go: navigation.onNext, side: "right-2 sm:right-3", Icon: ChevronRight },
+            ] as const).map(({ key, label, go, side, Icon }) => (
+              <button
+                key={key}
+                type="button"
+                aria-label={label}
+                title={label}
+                disabled={!go}
+                onClick={() => navigate(go)}
+                className={cn(
+                  arrowButton,
+                  side,
+                  // Dimmed when there is nothing in that direction; fully hidden together with the other controls.
+                  showControls
+                    ? go ? "opacity-100" : "opacity-40"
+                    : go
+                      ? "pointer-events-none opacity-0 group-hover:pointer-events-auto group-hover:opacity-100 group-focus-within:pointer-events-auto group-focus-within:opacity-100"
+                      : "pointer-events-none opacity-0 group-hover:opacity-40 group-focus-within:opacity-40",
+                )}
+              >
+                <Icon aria-hidden="true" className="h-6 w-6" strokeWidth={2.4} />
+              </button>
+            ))}
+          </>
         ) : null}
 
         {/* Thin progress line that stays visible while the controls are hidden. */}
@@ -719,7 +861,8 @@ export function VideoPlayer({
 
         <div
           className={cn(
-            "absolute inset-x-0 bottom-0 flex items-center gap-1 bg-gradient-to-t from-black/75 to-transparent px-2 pb-1.5 pt-6 transition-opacity",
+            "absolute inset-x-0 bottom-0 flex items-center gap-1 bg-gradient-to-t from-black/80 via-black/40 to-transparent px-2 pb-1.5 pt-8 transition-opacity",
+            fullscreen && "pb-[max(0.5rem,env(safe-area-inset-bottom))]",
             "group-focus-within:opacity-100 group-hover:opacity-100",
             showControls ? "opacity-100" : "opacity-0",
           )}
@@ -727,7 +870,7 @@ export function VideoPlayer({
           <button type="button" aria-label={playLabel(playing)} title={playLabel(playing)} onClick={toggle} className={iconButton}>
             {playing ? <Pause aria-hidden="true" className="h-5 w-5" fill="currentColor" /> : <Play aria-hidden="true" className="h-5 w-5" fill="currentColor" />}
           </button>
-          <span className="w-[4.5rem] shrink-0 text-xs tabular-nums" aria-hidden="true">
+          <span className={cn(controlText, "w-[5.25rem] shrink-0 text-[13px] font-medium tabular-nums tracking-tight")} aria-hidden="true">
             {formatDuration(progress)} / {formatDuration(duration)}
           </span>
           <input
@@ -791,7 +934,7 @@ export function VideoPlayer({
                     aria-checked={option === rate}
                     onClick={() => changeRate(option)}
                     className={cn(
-                      "flex h-8 w-full items-center justify-center rounded-lg text-sm tabular-nums hover:bg-white/15 focus-visible:outline-white",
+                      "flex h-9 w-full items-center justify-center rounded-lg font-sans text-sm font-medium tabular-nums text-white hover:bg-white/15 focus-visible:outline-white",
                       option === rate && "font-bold text-accent",
                     )}
                   >
@@ -807,11 +950,25 @@ export function VideoPlayer({
               aria-haspopup="true"
               aria-expanded={menu === "speed"}
               onClick={() => setMenu((current) => (current === "speed" ? null : "speed"))}
-              className="flex h-10 min-w-10 shrink-0 items-center justify-center rounded-full px-2 text-sm font-semibold tabular-nums text-white hover:bg-white/15 focus-visible:outline-white"
+              className={cn(controlText, "flex h-10 min-w-10 shrink-0 items-center justify-center rounded-full px-2 text-[13px] font-semibold tabular-nums hover:bg-white/15 focus-visible:outline-white")}
             >
               {rateLabel(rate)}
             </button>
           </div>
+
+          {/* Full screen (F). Only where the browser has it. */}
+          {canFullscreen ? (
+            <button
+              type="button"
+              aria-label={fullscreen ? "Exit full screen" : "Full screen"}
+              title={fullscreen ? "Exit full screen" : "Full screen"}
+              aria-keyshortcuts="F"
+              onClick={() => void toggleFullscreen()}
+              className={iconButton}
+            >
+              {fullscreen ? <Minimize aria-hidden="true" className="h-5 w-5" /> : <Maximize aria-hidden="true" className="h-5 w-5" />}
+            </button>
+          ) : null}
         </div>
       </div>
     </div>

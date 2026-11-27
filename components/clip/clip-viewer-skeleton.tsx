@@ -53,7 +53,7 @@ export function ClipViewerSkeleton() {
   const photo = seed?.kind === "photo";
   return (
     <div role="dialog" aria-modal="true" aria-busy="true" aria-label={photo ? "Photo post" : "Clip"} className="fixed inset-0 z-50 flex flex-col bg-black landscape-short:flex-row lg:flex-row">
-      <div className="relative h-[40dvh] shrink-0 bg-black landscape-short:h-auto landscape-short:flex-1 lg:h-auto lg:flex-1">
+      <div className={cn("relative shrink-0 bg-black landscape-short:aspect-auto landscape-short:h-auto landscape-short:max-h-none landscape-short:flex-1 lg:aspect-auto lg:h-auto lg:max-h-none lg:flex-1", photo ? "h-[40dvh]" : "aspect-video max-h-[45dvh]")}>
         {poster ? (
           // eslint-disable-next-line @next/next/no-img-element
           <img src={poster} alt="" className="h-full w-full object-contain" />

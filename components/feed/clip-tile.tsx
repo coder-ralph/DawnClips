@@ -88,17 +88,20 @@ export function ClipGrid({ clips }: { clips: ClipSummary[] }) {
   );
 }
 
-/** Compact list row: poster left, text right. Used for related clips and liked clips. */
-export function ClipRow({ clip, replace = false }: { clip: ClipSummary; replace?: boolean }) {
+/**
+ * Compact list row: poster left, text right. Used for related clips and liked clips. With `stacked`, a phone shows it the
+ * way YouTube lists the next videos: a full-width picture with the text underneath (from `sm` up it is the compact row).
+ */
+export function ClipRow({ clip, replace = false, stacked = false }: { clip: ClipSummary; replace?: boolean; stacked?: boolean }) {
   return (
-    <SeededLink href={clipPath(clip)} seed={clip} replace={replace} className="group flex gap-3 px-4 py-3 transition-colors hover:bg-hover md:px-5">
-      <div className="relative w-36 shrink-0 overflow-hidden rounded-lg sm:w-44">
+    <SeededLink href={clipPath(clip)} seed={clip} replace={replace} className={stacked ? "group flex flex-col gap-2.5 px-4 py-3 transition-colors hover:bg-hover sm:flex-row sm:gap-3 md:px-5" : "group flex gap-3 px-4 py-3 transition-colors hover:bg-hover md:px-5"}>
+      <div className={stacked ? "relative -mx-4 shrink-0 overflow-hidden sm:mx-0 sm:w-44 sm:rounded-lg" : "relative w-36 shrink-0 overflow-hidden rounded-lg sm:w-44"}>
         <ClipThumb src={clip.thumbnailUrl} clipId={clip.id} photo={clip.kind === "photo"} />
         <VisibilityBadge visibility={clip.visibility} />
         <PhotoBadge clip={clip} />
       </div>
       <div className="min-w-0 flex-1 py-0.5">
-        <p className="line-clamp-2 text-sm font-semibold leading-5">{clipTitle(clip)}</p>
+        <p className={stacked ? "line-clamp-2 text-[15px] font-semibold leading-5 sm:text-sm" : "line-clamp-2 text-sm font-semibold leading-5"}>{clipTitle(clip)}</p>
         <p className="mt-1 truncate text-xs text-muted">
           {clip.username ? `@${clip.username}` : null}
           {clip.username && typeof clip.viewsCount === "number" && clip.kind !== "photo" ? " · " : null}

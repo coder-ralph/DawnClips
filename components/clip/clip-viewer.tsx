@@ -16,12 +16,15 @@ import { Avatar } from "@/components/ui/avatar";
 import { RelativeTime } from "@/components/ui/relative-time";
 import { ShareButton } from "@/components/ui/share-button";
 import { VideoPlayer, pauseAllPlayers, type PlayerController } from "@/components/video/video-player";
+import { imageFromParam } from "@/lib/carousel";
 import type { Playback } from "@/lib/playback-cache";
 import { cn } from "@/lib/utils";
 import { formatCount } from "@/lib/video";
 import type { ClipDetail, ClipMoment } from "@/types/clips";
 import { clipPath } from "@/lib/routes";
 import { LinkedText } from "@/components/ui/linked-text";
+import { enterViewer, expectViewer, step, usePlaylist } from "@/lib/viewer-playlist";
+import { seedViewer, viewerIdFromPath } from "@/lib/viewer-seed";
 
 const roundButton =
   "flex h-10 w-10 items-center justify-center rounded-full bg-black/60 text-white backdrop-blur-sm transition duration-150 hover:bg-neutral-700/85 motion-safe:active:scale-95 focus-visible:outline-white";
@@ -68,6 +71,9 @@ export function ClipViewer({
       ? requestedStartAt
       : 0;
 
+  // A photo post opened from a feed card that was showing its third photo opens on that photo ("?i=2").
+  const startImage = clip.media ? imageFromParam(searchParams.get("i"), clip.media.length) : 0;
+
   const controller = useRef<PlayerController>(null);
   const closeRef = useRef<HTMLButtonElement>(null);
   const [panelOpen, setPanelOpen] = useState(true);
@@ -88,6 +94,27 @@ export function ClipViewer({
   useEffect(() => {
     pauseAllPlayers();
   }, []);
+
+  // Previous / Next video (public videos, the ones that have a "More clips" list). See lib/viewer-playlist.ts.
+  const hasNavigation = !photo && clip.visibility === "public";
+  const { hasPrevious, hasNext } = usePlaylist(clip.id);
+  useEffect(() => {
+    if (!hasNavigation) return;
+    enterViewer({ id: clip.id, title: clip.title, thumbnailUrl: clip.thumbnailUrl, username: clip.username, displayName: clip.displayName, avatarUrl: clip.avatarUrl, createdAt: clip.createdAt, viewsCount: clip.viewsCount });
+  }, [hasNavigation, clip.id, clip.title, clip.thumbnailUrl, clip.username, clip.displayName, clip.avatarUrl, clip.createdAt, clip.viewsCount]);
+
+  /** Opens the previous or next video in place of this one (the same replace the "More clips" rows use, so Close still returns to the page behind). */
+  const goTo = useCallback(
+    (direction: "previous" | "next") => {
+      const target = step(direction, clip.id);
+      if (!target) return;
+      controller.current?.stop();
+      seedViewer({ ...target, kind: "video" });
+      router.replace(clipPath({ id: target.id, kind: "video" }));
+    },
+    [clip.id, router],
+  );
+  const navigation = hasNavigation ? { onPrevious: hasPrevious ? () => goTo("previous") : undefined, onNext: hasNext ? () => goTo("next") : undefined } : null;
 
   useEffect(() => {
     const previous = document.body.style.overflow;
@@ -114,8 +141,15 @@ export function ClipViewer({
   }, []);
 
   return (
-    <div role="dialog" aria-modal="true" aria-label={`${text.title || (photo ? "Photo post" : "Clip")} by ${clip.displayName}`} className="fixed inset-0 z-50 flex flex-col bg-black landscape-short:flex-row lg:flex-row">
-      <div className="relative h-[40dvh] min-h-0 shrink-0 bg-black landscape-short:h-auto landscape-short:min-w-0 landscape-short:flex-1 lg:h-auto lg:flex-1">
+    <div role="dialog" aria-modal="true" data-media-viewer aria-label={`${text.title || (photo ? "Photo post" : "Clip")} by ${clip.displayName}`} className="fixed inset-0 z-50 flex flex-col bg-black landscape-short:flex-row lg:flex-row">
+      {/* On a phone the video is pinned at the top at 16:9, edge to edge, and the details and comments scroll under it (like YouTube);
+          a photo post keeps the taller frame, because portrait photos need the height. Wider screens put the details beside it. */}
+      <div
+        className={cn(
+          "relative min-h-0 shrink-0 bg-black landscape-short:aspect-auto landscape-short:h-auto landscape-short:max-h-none landscape-short:min-w-0 landscape-short:flex-1 lg:aspect-auto lg:h-auto lg:max-h-none lg:flex-1",
+          photo ? "h-[40dvh]" : "aspect-video max-h-[45dvh]",
+        )}
+      >
         <button ref={closeRef} type="button" onClick={close} aria-label={photo ? "Close post" : "Close video"} title={photo ? "Close post" : "Close video"} className={cn(roundButton, "absolute left-3 top-3 z-10")}>
           <X aria-hidden="true" className="h-5 w-5" />
         </button>
@@ -129,7 +163,7 @@ export function ClipViewer({
           {panelOpen ? <ChevronRight aria-hidden="true" className="h-5 w-5" /> : <ChevronLeft aria-hidden="true" className="h-5 w-5" />}
         </button>
         {photo ? (
-          <PostMedia postId={clip.id} initial={clip.media ?? []} title={text.title} />
+          <PostMedia postId={clip.id} initial={clip.media ?? []} title={text.title} startIndex={startImage} />
         ) : (
           <VideoPlayer
             clipId={clip.id}
@@ -141,6 +175,7 @@ export function ClipViewer({
             controllerRef={controller}
             variant="viewer"
             startAt={startAt}
+            navigation={navigation}
           />
         )}
       </div>
@@ -151,7 +186,12 @@ export function ClipViewer({
           if (!(event.target instanceof Element)) return;
           const link = event.target.closest("a[href]");
           const href = link?.getAttribute("href") ?? "";
-          if (link && href && !href.startsWith("#") && link.getAttribute("target") !== "_blank") controller.current?.stop();
+          if (link && href && !href.startsWith("#") && link.getAttribute("target") !== "_blank") {
+            controller.current?.stop();
+            // A "More clips" row replaces this clip: keep the Previous / Next session going.
+            const opened = viewerIdFromPath(href);
+            if (opened) expectViewer(opened);
+          }
         }}
         aria-label="Details and comments"
         className={cn(

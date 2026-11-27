@@ -9,7 +9,7 @@ export function ClipSkeleton() {
           <Skeleton className="h-3.5 w-40" />
           <Skeleton className="h-4 w-3/4" />
         </div>
-        <Skeleton className="col-span-2 mt-3 aspect-video rounded-xl sm:col-span-1 sm:col-start-2" />
+        <Skeleton className="col-span-2 -mx-4 mt-3 aspect-video sm:col-span-1 sm:col-start-2 sm:mx-0 sm:rounded-xl" />
         <div className="col-span-2 mt-3 flex gap-4 sm:col-span-1 sm:col-start-2">
           <Skeleton className="h-4 w-10" />
           <Skeleton className="h-4 w-10" />

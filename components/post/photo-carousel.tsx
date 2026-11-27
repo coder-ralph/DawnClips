@@ -2,9 +2,13 @@
 
 import { ChevronLeft, ChevronRight, ImageOff } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { carouselRatio } from "@/lib/carousel";
+import { carouselRatio, shouldLoadImage, widenRange } from "@/lib/carousel";
 import { cn } from "@/lib/utils";
 import type { PostImage } from "@/types/clips";
+
+/** Previous / next buttons: always on screen for a mouse, quiet and out of the swipe's way on a touch screen (still reachable by keyboard focus). */
+const arrowClass =
+  "absolute top-1/2 z-10 flex h-9 w-9 -translate-y-1/2 items-center justify-center rounded-full bg-black/60 text-white opacity-80 transition-opacity hover:bg-black/80 hover:opacity-100 focus-visible:opacity-100 [@media(pointer:coarse)]:pointer-events-none [@media(pointer:coarse)]:opacity-0 [@media(pointer:coarse)]:focus-visible:opacity-100";
 
 /**
  * The images of a photo post, one at a time. Every image keeps its own aspect ratio (nothing is cropped to a shared
@@ -14,12 +18,19 @@ import type { PostImage } from "@/types/clips";
  * and the position counter drive the same scroller.
  *
  * `inline` sizes the frame to the current image (feed cards); `fill` fills the box it is placed in (the post viewer).
+ *
+ * The previous / next buttons are on screen for a mouse (brighter under the pointer) and for keyboard focus. On a touch
+ * screen they stay out of the way: swiping is the gesture there, and the counter and dots show where you are.
  */
 export function PhotoCarousel({
   images,
   variant = "inline",
   label = "Photos",
   className,
+  bleed = false,
+  startIndex = 0,
+  loadAhead = Number.POSITIVE_INFINITY,
+  wrapImage,
   onImageError,
   onIndexChange,
 }: {
@@ -27,6 +38,14 @@ export function PhotoCarousel({
   variant?: "inline" | "fill";
   label?: string;
   className?: string;
+  /** Inline only: on a phone the frame runs to both screen edges without rounded corners (from `sm` up it is a rounded card). */
+  bleed?: boolean;
+  /** The image to open on (0-based). */
+  startIndex?: number;
+  /** How many pictures on each side of the one showing are loaded. Default: all of them. The feed uses 1. */
+  loadAhead?: number;
+  /** Wraps each picture, for example in a link that opens the post. Receives the picture and its 0-based position. */
+  wrapImage?: (picture: React.ReactNode, position: number) => React.ReactNode;
   /** Called when an image fails to load (for example an expired signed URL) so the parent can fetch new ones. */
   onImageError?: () => void;
   onIndexChange?: (index: number) => void;
@@ -35,13 +54,18 @@ export function PhotoCarousel({
   // The image a button or key press is scrolling towards, so a second press while the first is still animating
   // continues from there instead of from the image that was showing when the first one started.
   const target = useRef<number | null>(null);
-  const [index, setIndex] = useState(0);
-  const [failed, setFailed] = useState<Record<string, boolean>>({});
   const count = images.length;
-  const latest = useRef({ index: 0, onIndexChange });
+  const first = Math.max(0, Math.min(count - 1, Math.floor(startIndex) || 0));
+  const [index, setIndex] = useState(first);
+  const [failed, setFailed] = useState<Record<string, boolean>>({});
+  const latest = useRef({ index: first, onIndexChange });
   useEffect(() => {
     latest.current = { index, onIndexChange };
   });
+  // The images that have been showing so far; pictures near them are loaded and stay loaded (see `loadAhead`).
+  const [shown, setShown] = useState({ low: first, high: first });
+  const widened = widenRange(shown, index);
+  if (widened !== shown) setShown(widened);
 
   // The scroller is the source of truth for which image is showing; `index` only mirrors it for the counter, the dots
   // and the arrows. Reading the position back from the DOM (instead of trusting the number) keeps the two together
@@ -78,19 +102,25 @@ export function PhotoCarousel({
 
   const step = useCallback((delta: number) => goTo((target.current ?? positionFromScroller() ?? latest.current.index) + delta), [goTo, positionFromScroller]);
 
-  // A carousel that (re)appears starts at its first image, and the layout is watched for as long as it is on screen.
+  // A carousel that (re)appears starts at the image it was asked to open on (the first by default), and the layout is watched
+  // for as long as it is on screen.
   // The router keeps a closed viewer alive (hidden) so going back is instant; its state survives, but the browser
   // resets the scroller, which is how the counter used to say "2/2" over the first image with a dead Previous button.
   // Effects run again when the viewer is shown, so this also runs for every reopen.
   useEffect(() => {
     const node = scroller.current;
     if (!node) return;
-    node.scrollLeft = 0;
+    node.scrollLeft = first * node.clientWidth;
     target.current = null;
     let width = 0;
+    let placed = node.clientWidth > 0 || first === 0;
     const observer = new ResizeObserver(() => {
       const next = node.clientWidth;
-      if (width > 0 && next > 0 && next !== width) {
+      if (!placed && next > 0) {
+        // Shown for the first time after being hidden: now the width is known, move to the image that was asked for.
+        placed = true;
+        node.scrollLeft = first * next;
+      } else if (width > 0 && next > 0 && next !== width) {
         // The frame was resized (details panel hidden or shown, window resized, phone turned): stay on the same image.
         node.scrollTo({ left: latest.current.index * next, behavior: "instant" });
       }
@@ -99,7 +129,7 @@ export function PhotoCarousel({
     });
     observer.observe(node);
     return () => observer.disconnect();
-  }, [syncIndex]);
+  }, [syncIndex, first]);
 
   // In the post viewer the arrow keys work as soon as it opens (focus starts on the close button, not the carousel),
   // unless the person is typing, or a menu or dialog is open on top.
@@ -143,8 +173,8 @@ export function PhotoCarousel({
         }
       }}
       className={cn(
-        "group/carousel relative overflow-hidden rounded-xl bg-card outline-offset-2",
-        variant === "fill" ? "h-full w-full rounded-none bg-black" : "w-full",
+        "group/carousel relative overflow-hidden bg-card outline-offset-2",
+        variant === "fill" ? "h-full w-full rounded-none bg-black" : bleed ? "w-full rounded-none sm:rounded-xl" : "w-full rounded-xl",
         className,
       )}
       style={variant === "inline" ? { aspectRatio: String(ratio), maxHeight: "min(80dvh, 720px)" } : undefined}
@@ -158,40 +188,46 @@ export function PhotoCarousel({
         className="no-scrollbar flex h-full w-full snap-x snap-mandatory overflow-x-auto overscroll-x-contain"
         data-testid="carousel-track"
       >
-        {images.map((image, position) => (
-          <div
-            key={image.id}
-            role="group"
-            aria-roledescription="slide"
-            aria-label={`${position + 1} of ${count}`}
-            className="flex h-full w-full shrink-0 snap-center snap-always items-center justify-center bg-black/5 dark:bg-white/5"
-          >
-            {failed[image.url] ? (
-              <div className="flex flex-col items-center gap-2 px-6 text-center text-sm text-muted">
-                <ImageOff aria-hidden="true" className="h-7 w-7" />
-                This photo could not be loaded.
-              </div>
-            ) : (
-              // Signed R2 URLs are per viewer and expire, so next/image optimisation does not apply.
-              // eslint-disable-next-line @next/next/no-img-element
-              <img
-                src={image.url}
-                alt={`Photo ${position + 1} of ${count}`}
-                width={image.width}
-                height={image.height}
-                loading={Math.abs(position - index) <= 1 ? "eager" : "lazy"}
-                decoding="async"
-                draggable={false}
-                onError={() => {
-                  // Keyed by URL: refreshed (new) URLs for the same image get another chance.
-                  setFailed((previous) => ({ ...previous, [image.url]: true }));
-                  onImageError?.();
-                }}
-                className="h-full w-full select-none object-contain"
-              />
-            )}
-          </div>
-        ))}
+        {images.map((image, position) => {
+          const picture = failed[image.url] ? (
+            <div className="flex h-full w-full flex-col items-center justify-center gap-2 px-6 text-center text-sm text-muted">
+              <ImageOff aria-hidden="true" className="h-7 w-7" />
+              This photo could not be loaded.
+            </div>
+          ) : shouldLoadImage(position, widened, loadAhead) ? (
+            // Signed R2 URLs are per viewer and expire, so next/image optimisation does not apply.
+            // eslint-disable-next-line @next/next/no-img-element
+            <img
+              src={image.url}
+              alt={`Photo ${position + 1} of ${count}`}
+              width={image.width}
+              height={image.height}
+              loading={Math.abs(position - index) <= 1 ? "eager" : "lazy"}
+              decoding="async"
+              draggable={false}
+              onError={() => {
+                // Keyed by URL: refreshed (new) URLs for the same image get another chance.
+                setFailed((previous) => ({ ...previous, [image.url]: true }));
+                onImageError?.();
+              }}
+              className="h-full w-full select-none object-contain"
+            />
+          ) : (
+            // Too far away to download yet; it is loaded when the carousel gets within `loadAhead` of it.
+            <span aria-hidden="true" className="block h-full w-full" />
+          );
+          return (
+            <div
+              key={image.id}
+              role="group"
+              aria-roledescription="slide"
+              aria-label={`${position + 1} of ${count}`}
+              className="flex h-full w-full shrink-0 snap-center snap-always items-center justify-center bg-black/5 dark:bg-white/5"
+            >
+              {wrapImage && !failed[image.url] ? wrapImage(picture, position) : picture}
+            </div>
+          );
+        })}
       </div>
 
       {count > 1 ? (
@@ -213,7 +249,7 @@ export function PhotoCarousel({
               type="button"
               onClick={() => step(-1)}
               aria-label="Previous photo"
-              className="absolute left-2 top-1/2 flex h-9 w-9 -translate-y-1/2 items-center justify-center rounded-full bg-black/60 text-white transition-opacity hover:bg-black/80 focus-visible:opacity-100 sm:opacity-0 sm:group-hover/carousel:opacity-100"
+              className={cn(arrowClass, "left-2")}
             >
               <ChevronLeft aria-hidden="true" className="h-5 w-5" />
             </button>
@@ -223,7 +259,7 @@ export function PhotoCarousel({
               type="button"
               onClick={() => step(1)}
               aria-label="Next photo"
-              className="absolute right-2 top-1/2 flex h-9 w-9 -translate-y-1/2 items-center justify-center rounded-full bg-black/60 text-white transition-opacity hover:bg-black/80 focus-visible:opacity-100 sm:opacity-0 sm:group-hover/carousel:opacity-100"
+              className={cn(arrowClass, "right-2")}
             >
               <ChevronRight aria-hidden="true" className="h-5 w-5" />
             </button>

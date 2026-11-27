@@ -1,6 +1,6 @@
 "use client";
 
-import { Images, MessageCircle, Pin } from "lucide-react";
+import { MessageCircle, Pin } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -14,7 +14,6 @@ import { ProfileHoverLink } from "@/components/social/profile-hover-card";
 import { RelativeTime } from "@/components/ui/relative-time";
 import { ShareButton } from "@/components/ui/share-button";
 import { VideoPlayer, type PlayerController } from "@/components/video/video-player";
-import { carouselRatio } from "@/lib/carousel";
 import { tagLabel } from "@/lib/heroes";
 import { getCachedPlayback, warmVideo } from "@/lib/playback-cache";
 import { formatCount } from "@/lib/video";
@@ -24,6 +23,7 @@ import { LinkedText } from "@/components/ui/linked-text";
 import { hasLinks } from "@/lib/linkify";
 import { seedViewer } from "@/lib/viewer-seed";
 import { SeededLink } from "@/components/feed/seeded-link";
+import { FeedPhotos } from "@/components/feed/feed-photos";
 
 export function HeroChips({ tags }: { tags: string[] }) {
   if (tags.length === 0) return null;
@@ -40,39 +40,6 @@ export function HeroChips({ tags }: { tags: string[] }) {
         </li>
       ))}
     </ul>
-  );
-}
-
-/**
- * A photo post in a list: its first image at the image's own proportions (never cropped to a shared shape), with a
- * badge that shows it holds several photos. Opening it shows the carousel in the post viewer.
- */
-function PhotoPreview({ clip, title }: { clip: FeedClip; title: string }) {
-  const cover = clip.cover;
-  return (
-    <SeededLink
-      href={clipPath(clip)}
-      seed={clip}
-      aria-label={`Open ${title || "photo post"}${clip.mediaCount > 1 ? `, ${clip.mediaCount} photos` : ""}`}
-      className="relative block w-full overflow-hidden rounded-xl bg-card"
-      style={{ aspectRatio: String(cover ? carouselRatio(cover.width, cover.height) : 1), maxHeight: "min(80dvh, 720px)" }}
-    >
-      {cover ? (
-        // Signed R2 URLs are per viewer and expire, so next/image optimisation does not apply.
-        // eslint-disable-next-line @next/next/no-img-element
-        <img src={cover.url} alt="" width={cover.width} height={cover.height} loading="lazy" decoding="async" className="h-full w-full object-contain" />
-      ) : (
-        <span className="flex h-full w-full items-center justify-center text-muted">
-          <Images aria-hidden="true" className="h-8 w-8" />
-        </span>
-      )}
-      {clip.mediaCount > 1 ? (
-        <span className="absolute right-2.5 top-2.5 inline-flex items-center gap-1 rounded-full bg-black/65 px-2.5 py-1 text-xs font-medium tabular-nums text-white" data-testid="carousel-indicator">
-          <Images aria-hidden="true" className="h-3.5 w-3.5" />
-          1/{clip.mediaCount}
-        </span>
-      ) : null}
-    </SeededLink>
   );
 }
 
@@ -171,46 +138,52 @@ export function ClipCard({
           <Pin aria-hidden="true" className="h-3 w-3" /> Pinned
         </p>
       ) : null}
+      {/*
+        Phone: like Facebook and YouTube. A header (avatar, name, @handle and time on two lines), the text across the full
+        width, then the picture edge to edge and the action row.
+        From `sm` up: the avatar sits in its own column and everything lines up beside it.
+      */}
       <div className="grid grid-cols-[40px_minmax(0,1fr)] gap-x-3">
-        <ProfileHoverLink username={clip.username} href={profileHref} aria-label={`${clip.displayName}'s profile`} className="h-10 w-10 rounded-full">
+        <ProfileHoverLink username={clip.username} href={profileHref} aria-label={`${clip.displayName}'s profile`} className="h-10 w-10 rounded-full sm:row-span-2">
           <Avatar src={clip.avatarUrl} name={clip.displayName} size={40} />
         </ProfileHoverLink>
 
-        <div className="min-w-0">
-          <div className="flex items-start justify-between gap-2">
-            <p className="min-w-0 truncate text-[15px] leading-5">
-              <ProfileHoverLink username={clip.username} href={profileHref} className="font-semibold hover:underline">{clip.displayName}</ProfileHoverLink>
-              <span className="text-muted">
-                {" "}@{clip.username} · <RelativeTime value={clip.createdAt} />
-                {text.editedAt ? " · Edited" : ""}
-              </span>
-            </p>
-            <ClipMenu
-              clip={{
-                id: clip.id,
-                userId: clip.userId,
-                username: clip.username,
-                title: text.title,
-                description: text.description,
-                heroTags: text.heroTags,
-                visibility: clip.visibility,
-                editableUntil: clip.editableUntil,
-                kind: clip.kind,
-              }}
-              isOwn={Boolean(clip.isOwn)}
-              commentsMode={clip.commentsMode}
-              following={Boolean(clip.following)}
-              muted={Boolean(clip.muted)}
-              restricted={Boolean(clip.restricted)}
-              saved={saved}
-              pinned={pinned}
-              onSavedChange={changeSaved}
-              onPinnedChange={setPinned}
-              onEdited={applyEdit}
-              onDeleted={onRemoved ? () => onRemoved(clip.id) : undefined}
-            />
-          </div>
-          <h2 id={`clip-${clip.id}-title`} className={text.title ? "mt-0.5 break-words text-[15px] font-medium leading-6" : "sr-only"}>
+        <div className="flex min-w-0 items-start justify-between gap-2">
+          <p className="min-w-0 text-[15px] leading-5 sm:truncate">
+            <ProfileHoverLink username={clip.username} href={profileHref} className="block truncate font-semibold hover:underline sm:inline">{clip.displayName}</ProfileHoverLink>
+            <span className="block truncate text-[13px] leading-[18px] text-muted sm:inline sm:text-[15px] sm:leading-5">
+              {" "}@{clip.username} · <RelativeTime value={clip.createdAt} />
+              {text.editedAt ? " · Edited" : ""}
+            </span>
+          </p>
+          <ClipMenu
+            clip={{
+              id: clip.id,
+              userId: clip.userId,
+              username: clip.username,
+              title: text.title,
+              description: text.description,
+              heroTags: text.heroTags,
+              visibility: clip.visibility,
+              editableUntil: clip.editableUntil,
+              kind: clip.kind,
+            }}
+            isOwn={Boolean(clip.isOwn)}
+            commentsMode={clip.commentsMode}
+            following={Boolean(clip.following)}
+            muted={Boolean(clip.muted)}
+            restricted={Boolean(clip.restricted)}
+            saved={saved}
+            pinned={pinned}
+            onSavedChange={changeSaved}
+            onPinnedChange={setPinned}
+            onEdited={applyEdit}
+            onDeleted={onRemoved ? () => onRemoved(clip.id) : undefined}
+          />
+        </div>
+
+        <div className="col-span-2 mt-2.5 min-w-0 sm:col-span-1 sm:col-start-2 sm:mt-0">
+          <h2 id={`clip-${clip.id}-title`} className={text.title ? "break-words text-[15px] font-medium leading-6 sm:mt-0.5" : "sr-only"}>
             {/* A first line that holds an address shows it as a link instead; the post still opens from its picture, time and comment count. */}
             {hasLinks(text.title) ? <LinkedText text={text.title} /> : <SeededLink href={clipPath(clip)} seed={clip}>{text.title || "Photo post"}</SeededLink>}
           </h2>
@@ -220,15 +193,17 @@ export function ClipCard({
           {photo ? null : <MomentChips moments={clip.moments} controller={controller} onJump={() => onVisible(clip.id)} />}
         </div>
 
-        <div ref={playerRef} className="col-span-2 mt-3 sm:col-span-1 sm:col-start-2">
+        {/* On a phone the picture breaks out of the card's side padding and runs to both screen edges. */}
+        <div ref={playerRef} className="col-span-2 -mx-4 mt-3 sm:col-span-1 sm:col-start-2 sm:mx-0">
           {photo ? (
-            <PhotoPreview clip={clip} title={text.title} />
+            <FeedPhotos clip={clip} title={text.title} />
           ) : (
             <VideoPlayer
               clipId={clip.id}
               title={text.title}
               active={active}
               autoplay
+              bleed
               poster={clip.thumbnailUrl}
               source={videoSource}
               controllerRef={controller}
