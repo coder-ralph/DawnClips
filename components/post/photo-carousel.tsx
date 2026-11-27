@@ -2,6 +2,7 @@
 
 import { ChevronLeft, ChevronRight, ImageOff } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { LoadingImage } from "@/components/ui/loading-image";
 import { carouselRatio, shouldLoadImage, widenRange } from "@/lib/carousel";
 import { cn } from "@/lib/utils";
 import type { PostImage } from "@/types/clips";
@@ -195,9 +196,7 @@ export function PhotoCarousel({
               This photo could not be loaded.
             </div>
           ) : shouldLoadImage(position, widened, loadAhead) ? (
-            // Signed R2 URLs are per viewer and expire, so next/image optimisation does not apply.
-            // eslint-disable-next-line @next/next/no-img-element
-            <img
+            <LoadingImage
               src={image.url}
               alt={`Photo ${position + 1} of ${count}`}
               width={image.width}

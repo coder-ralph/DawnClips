@@ -1,4 +1,4 @@
-import type { PostImage } from "@/types/clips";
+import type { ClipMoment, PostImage } from "@/types/clips";
 
 /**
  * What the post viewer can show before the server has answered: the clip the person just clicked on is already on their
@@ -18,6 +18,20 @@ export type ViewerSeed = {
   /** The first image of a photo post, with its id and size, so the viewer can keep using the exact URL already loaded. */
   cover?: PostImage | null;
   mediaCount?: number;
+  createdAt?: string;
+  heroTags?: string[];
+  /** Timestamp tags of a video, when the list that was clicked had them. */
+  moments?: ClipMoment[];
+  likesCount?: number;
+  commentsCount?: number;
+  viewsCount?: number;
+  liked?: boolean;
+  bookmarked?: boolean;
+  /**
+   * The seed holds the whole caption (description, tags and counts), as a feed card does. A seed made from a "More clips"
+   * row only knows the title, author and views: the viewer then keeps quiet placeholders for the rest.
+   */
+  complete: boolean;
 };
 
 type SeedInput = {
@@ -31,6 +45,14 @@ type SeedInput = {
   thumbnailUrl?: string | null;
   cover?: PostImage | null;
   mediaCount?: number;
+  createdAt?: string;
+  heroTags?: string[];
+  moments?: ClipMoment[];
+  likesCount?: number;
+  commentsCount?: number;
+  viewsCount?: number;
+  liked?: boolean;
+  bookmarked?: boolean;
 };
 
 const maxEntries = 60;
@@ -49,6 +71,15 @@ export function seedViewer(input: SeedInput) {
     imageUrl: (photo ? input.cover?.url : null) ?? input.thumbnailUrl ?? null,
     cover: photo ? input.cover ?? null : null,
     mediaCount: input.mediaCount,
+    createdAt: input.createdAt,
+    heroTags: input.heroTags,
+    moments: input.moments,
+    likesCount: input.likesCount,
+    commentsCount: input.commentsCount,
+    viewsCount: input.viewsCount,
+    liked: input.liked,
+    bookmarked: input.bookmarked,
+    complete: typeof input.description === "string" && Array.isArray(input.heroTags) && typeof input.likesCount === "number" && typeof input.commentsCount === "number",
   };
   store.delete(input.id);
   store.set(input.id, seed);
@@ -88,7 +119,7 @@ export function signedUrlUsable(url: string, marginMs = 5 * 60_000) {
 }
 
 /** The viewer's own images, but with the first one keeping the URL the feed already loaded (it is in the browser cache). */
-export function withLoadedCover(images: PostImage[], seed: ViewerSeed | null) {
+export function withLoadedCover(images: PostImage[], seed: Pick<ViewerSeed, "cover"> | null) {
   const cover = seed?.cover;
   if (!cover || images[0]?.id !== cover.id || !signedUrlUsable(cover.url)) return images;
   return [{ ...images[0], url: cover.url }, ...images.slice(1)];

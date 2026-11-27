@@ -81,6 +81,8 @@ export function ClipCard({
     if (!node || typeof IntersectionObserver === "undefined") return;
     const observer = new IntersectionObserver(
       (entries) => {
+        // While this card's player is full screen, the card is hidden behind it: that is not "scrolled away".
+        if (document.fullscreenElement && node.contains(document.fullscreenElement)) return;
         for (const entry of entries) {
           if (entry.isIntersecting && entry.intersectionRatio >= 0.6) onVisible(clip.id);
           else if (!entry.isIntersecting || entry.intersectionRatio < 0.25) onHidden?.(clip.id);
