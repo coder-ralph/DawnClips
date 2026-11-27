@@ -186,8 +186,11 @@ test("the photo composer: up to 20 JPEG/PNG/WebP, previews, reorder, remove, pro
 test("feed cards, grids and the viewer treat photo posts as photo posts", () => {
   const card = strip(read("components/feed/clip-card.tsx"));
   assert.match(card, /clip\.kind === "photo"/);
-  assert.match(card, /carouselRatio\(cover\.width, cover\.height\)/);
-  assert.match(card, /data-testid="carousel-indicator"/);
+  assert.match(card, /<FeedPhotos clip=\{clip\}/);
+  // The photo's picture (and the "1/N" badge shown until the other photos arrive) lives in its own component.
+  const photos = strip(read("components/feed/feed-photos.tsx"));
+  assert.match(photos, /carouselRatio\(cover\.width, cover\.height\)/);
+  assert.match(photos, /data-testid="carousel-indicator"/);
   const viewer = strip(read("components/clip/clip-viewer.tsx"));
   assert.match(viewer, /<PostMedia postId=\{clip\.id\}/);
   assert.match(viewer, /aria-label=\{photo \? "Close post" : "Close video"\}/);

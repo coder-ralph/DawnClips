@@ -1,6 +1,7 @@
 import { notFound, permanentRedirect } from "next/navigation";
 import { Suspense } from "react";
 import { ClipViewer } from "@/components/clip/clip-viewer";
+import { UpNext } from "@/components/clip/up-next";
 import { ClipRow } from "@/components/feed/clip-tile";
 import { CommentSection } from "@/components/social/comment-section";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -13,6 +14,11 @@ async function RelatedClips({ id }: { id: string }) {
   const related = await relatedClips(id);
   return (
     <section aria-labelledby="related-title" className="border-t">
+      {/* The Next arrow in the player leads to the first of these. */}
+      <UpNext
+        clipId={id}
+        items={related.map((item) => ({ id: item.id, title: item.title, thumbnailUrl: item.thumbnailUrl, username: item.username, displayName: item.displayName, avatarUrl: item.avatarUrl, createdAt: item.createdAt, viewsCount: item.viewsCount }))}
+      />
       <h2 id="related-title" className="px-4 pb-1 pt-4 text-base font-bold">More clips</h2>
       {related.length === 0 ? (
         <p className="px-4 py-6 text-sm text-muted">No related public clips yet.</p>
@@ -20,7 +26,7 @@ async function RelatedClips({ id }: { id: string }) {
         <ul>
           {related.map((item) => (
             <li key={item.id}>
-              <ClipRow replace clip={{ id: item.id, title: item.title, thumbnailUrl: item.thumbnailUrl, viewsCount: item.viewsCount, username: item.username, createdAt: item.createdAt }} />
+              <ClipRow replace stacked clip={{ id: item.id, title: item.title, thumbnailUrl: item.thumbnailUrl, viewsCount: item.viewsCount, username: item.username, createdAt: item.createdAt }} />
             </li>
           ))}
         </ul>

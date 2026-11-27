@@ -71,3 +71,23 @@ function subscribeSound(listener: () => void) {
 export function useSessionSound() {
   return useSyncExternalStore(subscribeSound, getSessionSound, () => serverSound);
 }
+
+/**
+ * Next and Previous replace the player element, and a browser leaves full screen when the element it is showing goes
+ * away. The button press that caused it is still "recent" for a few seconds, which is what the browser needs to allow
+ * full screen again, so the new player asks for it as it appears. If the page is slow and the window has passed, the
+ * browser simply refuses and the viewer stays windowed.
+ */
+export const FULLSCREEN_RESUME_MS = 6000;
+let fullscreenResumeAt = 0;
+
+export function requestFullscreenResume(now = Date.now()) {
+  fullscreenResumeAt = now;
+}
+
+/** True once if full screen was left because a Next/Previous press replaced the player a moment ago. */
+export function takeFullscreenResume(now = Date.now()) {
+  const wanted = fullscreenResumeAt > 0 && now - fullscreenResumeAt <= FULLSCREEN_RESUME_MS;
+  fullscreenResumeAt = 0;
+  return wanted;
+}
