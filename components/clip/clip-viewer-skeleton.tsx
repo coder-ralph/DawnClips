@@ -1,6 +1,6 @@
 "use client";
 
-import { Bookmark, Heart, MessageCircle, Share2, Tags, X } from "lucide-react";
+import { Bookmark, Heart, MessageCircle, Share, Tags, X } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { HeroChips } from "@/components/feed/clip-card";
@@ -153,7 +153,7 @@ export function ClipViewerSkeleton() {
                 <MessageCircle className="h-[18px] w-[18px]" />
                 <Count value={seed?.commentsCount} />
               </span>
-              <span className="action-btn pointer-events-none"><Share2 className="h-[18px] w-[18px]" /></span>
+              <span className="action-btn pointer-events-none"><Share className="h-[18px] w-[18px]" /></span>
             </div>
             {photo || seed?.viewsCount === undefined ? <span className="ml-auto" /> : <span className="ml-auto text-xs tabular-nums text-muted">{formatCount(seed.viewsCount)} views</span>}
             <span className="action-btn pointer-events-none -mr-2.5 ml-1"><Bookmark className="h-[18px] w-[18px]" fill={seed?.bookmarked ? "currentColor" : "none"} /></span>

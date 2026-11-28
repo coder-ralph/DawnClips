@@ -76,9 +76,23 @@ test("a spinner shows only after a wait: players and pictures use the delayed fl
   assert.match(strip(read("components/feed/feed-photos.tsx")), /<LoadingImage/);
 });
 
-test("full screen from a feed card keeps its place and never switches the feed to another card", () => {
+test("full screen belongs to the clip viewer: cards in the feed and on profiles have no button and no F shortcut", () => {
   const player = strip(read("components/video/video-player.tsx"));
-  assert.match(player, /fullscreen && "aspect-video"/, "a box of the same size keeps the card from collapsing");
+  assert.match(player, /const fullscreenAllowed = allowFullscreen \?\? viewer/, "off unless the viewer (or an embed) asks for it");
+  assert.match(player, /useSyncExternalStore\(subscribeNothing, fullscreenSupported, \(\) => false\) && fullscreenAllowed/, "the button needs it");
+  assert.match(player, /shortcut === "fullscreen" && !fullscreenAllowed\) return/, "F is left alone in a list");
+  assert.match(player, /fullscreenAllowed \? "Space K M F /, "the advertised shortcuts match");
   const card = strip(read("components/feed/clip-card.tsx"));
-  assert.match(card, /document\.fullscreenElement && node\.contains\(document\.fullscreenElement\)\) return/);
+  assert.doesNotMatch(card, /allowFullscreen/, "feed cards (also used on profiles) never opt in");
+  assert.doesNotMatch(card, /fullscreenElement/);
+  assert.match(strip(read("components/clip/clip-viewer.tsx")), /variant="viewer"/);
+  assert.doesNotMatch(strip(read("components/clip/clip-viewer.tsx")), /allowFullscreen=\{false\}/);
+  assert.match(strip(read("app/embed/[id]/page.tsx")), /allowFullscreen/, "the stand-alone embed keeps its full screen button");
+});
+
+test("the loading viewer draws the same share icon as the real share button", () => {
+  assert.match(strip(read("components/ui/share-button.tsx")), /<Share aria-hidden/);
+  const skeleton = strip(read("components/clip/clip-viewer-skeleton.tsx"));
+  assert.match(skeleton, /import \{[^}]*\bShare\b[^}]*\} from "lucide-react"/);
+  assert.doesNotMatch(skeleton, /Share2/);
 });

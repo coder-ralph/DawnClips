@@ -17,6 +17,7 @@ async function Embed({ params }: { params: Promise<{ id: string }> }) {
           clipId={clip.id}
           title={clip.title}
           active
+          allowFullscreen
           autoplay={false}
           poster={clip.thumbnailUrl}
           source={clip.videoUrl ? { url: clip.videoUrl, expiresAt: null, poster: clip.thumbnailUrl } : null}
