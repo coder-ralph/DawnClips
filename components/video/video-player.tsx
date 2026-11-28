@@ -118,6 +118,7 @@ export function VideoPlayer({
   controllerRef,
   variant = "inline",
   bleed = false,
+  allowFullscreen,
   navigation,
 }: {
   clipId: string;
@@ -141,6 +142,8 @@ export function VideoPlayer({
   variant?: "inline" | "viewer";
   /** Inline only: on a phone the picture runs to both screen edges, without rounded corners (from `sm` up it is a rounded card). */
   bleed?: boolean;
+  /** Offers full screen (button and F). The clip viewer does by default; a card in a list does not. */
+  allowFullscreen?: boolean;
   /** Viewer only: Previous / Next video arrows at the left and right edge of the picture. */
   navigation?: PlayerNavigation | null;
 }) {
@@ -188,8 +191,9 @@ export function VideoPlayer({
   const stalled = useDelayedFlag(waiting);
   const [recent, setRecent] = useState(false);
   const [fullscreen, setFullscreen] = useState(false);
-  const canFullscreen = useSyncExternalStore(subscribeNothing, fullscreenSupported, () => false);
   const viewer = variant === "viewer";
+  const fullscreenAllowed = allowFullscreen ?? viewer;
+  const canFullscreen = useSyncExternalStore(subscribeNothing, fullscreenSupported, () => false) && fullscreenAllowed;
 
   /** Sends how long this play session lasted so creators can see watch time in Insights. */
   function flushWatch() {
@@ -669,6 +673,8 @@ export function VideoPlayer({
     const onKey = (event: KeyboardEvent) => {
       const shortcut = playerShortcut(event);
       if (!shortcut || isEditableTarget(event.target)) return;
+      // A card in a list has no full screen: F is left to the browser there.
+      if (shortcut === "fullscreen" && !fullscreenAllowed) return;
       if (document.querySelector('[role="menu"], dialog[open]')) return;
       const node = containerRef.current;
       // A viewer that was closed can stay mounted but hidden (the router keeps recent pages): it must not react.
@@ -686,7 +692,7 @@ export function VideoPlayer({
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [viewer]);
+  }, [viewer, fullscreenAllowed]);
 
   function seekBy(seconds: number) {
     const video = videoRef.current;
@@ -728,12 +734,12 @@ export function VideoPlayer({
   const VolumeIcon = muted || volume === 0 ? VolumeX : volume < 0.5 ? Volume1 : Volume2;
   const soundLabel = audioLabel({ muted, volume, playing });
 
-  const player = (
+  return (
     <div
       ref={containerRef}
       role="group"
       aria-label={`Video: ${title}`}
-      aria-keyshortcuts="Space K M F ArrowLeft ArrowRight ArrowUp ArrowDown"
+      aria-keyshortcuts={fullscreenAllowed ? "Space K M F ArrowLeft ArrowRight ArrowUp ArrowDown" : "Space K M ArrowLeft ArrowRight ArrowUp ArrowDown"}
       tabIndex={0}
       data-visible={showControls}
       onKeyDown={onKeyDown}
@@ -995,9 +1001,4 @@ export function VideoPlayer({
       </div>
     </div>
   );
-
-  // Full screen lifts the player out of the page, which would collapse the card around it: the cards below would move up
-  // under it, and the feed would take that for the card having scrolled away. A box of the same size stays in its place.
-  if (viewer) return player;
-  return <div className={cn("w-full", fullscreen && "aspect-video")}>{player}</div>;
 }

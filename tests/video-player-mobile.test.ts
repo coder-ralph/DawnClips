@@ -134,7 +134,7 @@ test("the post address can ask for a photo", () => {
 test("the player has a full screen button, K/M/F, and previous/next arrows, without changing its existing controls", () => {
   const player = strip(read("components/video/video-player.tsx"));
   assert.match(player, /aria-label=\{fullscreen \? "Exit full screen" : "Full screen"\}/);
-  assert.match(player, /aria-keyshortcuts="Space K M F ArrowLeft ArrowRight ArrowUp ArrowDown"/);
+  assert.match(player, /"Space K M F ArrowLeft ArrowRight ArrowUp ArrowDown"/);
   assert.match(player, /playerShortcut\(event\)/);
   assert.match(player, /requestFullscreen/);
   assert.match(player, /webkitEnterFullscreen/, "iPhone Safari only offers full screen through the native player");
