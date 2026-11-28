@@ -1,20 +1,42 @@
 "use client";
 
-import { ChevronLeft, ChevronRight, Loader2, Maximize, Minimize, Pause, Play, Volume1, Volume2, VolumeX } from "lucide-react";
+import { ChevronDown, ChevronUp, Loader2, Maximize, Minimize, Pause, Play, Volume1, Volume2, VolumeX } from "lucide-react";
 import { useEffect, useImperativeHandle, useRef, useState, useSyncExternalStore } from "react";
+import { ControlTooltip } from "@/components/ui/control-tooltip";
 import { MediaSpinner } from "@/components/ui/media-spinner";
 import { audioLabel, playLabel } from "@/lib/a11y-labels";
 import { forgetPlayback, fetchPlayback, getCachedPlayback, rememberPlayback, type Playback } from "@/lib/playback-cache";
+import { closeMini, pauseMini } from "@/lib/mini-player";
 import { isEditableTarget, playerShortcut } from "@/lib/player-keys";
-import { getSessionSound, requestFullscreenResume, setSessionSound, takeFullscreenResume, useMutedPreference } from "@/lib/player-prefs";
+import { getSessionSound, requestFullscreenResume, setSessionSound, takeFullscreenResume, useAutoplayNext, useMutedPreference } from "@/lib/player-prefs";
 import { useDelayedFlag } from "@/lib/use-delayed";
 import { formatDuration } from "@/lib/video";
 import { cn } from "@/lib/utils";
 
-/** Imperative handle for pages that jump to moments in the clip. */
-export type PlayerController = { seek: (seconds: number) => void; currentTime: () => number; stop: () => void };
+/** Everything the mini player needs to carry on exactly where the viewer's video was. */
+export type PlayerHandOff = {
+  url: string;
+  expiresAt: string | null;
+  poster: string | null;
+  at: number;
+  playing: boolean;
+  muted: boolean;
+  volume: number;
+  rate: number;
+};
 
-export const playbackRates = [1, 1.25, 1.5, 1.75, 2] as const;
+/** Imperative handle for pages that jump to moments in the clip. */
+export type PlayerController = {
+  seek: (seconds: number) => void;
+  currentTime: () => number;
+  stop: () => void;
+  /** Opened again from the mini player: carries on from this second, playing or (for a video that was paused) staying paused. */
+  resumeAt: (seconds: number, playing: boolean, sound?: { muted: boolean; volume: number; rate: number }) => void;
+  /** Minimize: reads where the video is and whether it plays, then pauses this copy (the mini player carries on). Null until a video address is known. */
+  handOff: () => PlayerHandOff | null;
+};
+
+export const playbackRates = [0.75, 1, 1.25, 1.5, 2] as const;
 
 /**
  * Every mounted player registers here. When one starts playing, all the others are paused,
@@ -30,6 +52,40 @@ export function pauseAllPlayers() {
 /** The element that currently owns the lock-screen / notification media controls. */
 let mediaOwner: HTMLVideoElement | null = null;
 
+/**
+ * Lets the OS and the browser treat this element as media: lock-screen and notification controls, and a tab that is not
+ * throttled like an idle page when it plays with sound. Returns the function that gives the controls back; it does
+ * nothing if another element has taken them over in the meantime (the viewer's video and the mini player hand over).
+ */
+export function claimMediaSession(video: HTMLVideoElement, title: string, art?: string | null) {
+  if (!("mediaSession" in navigator)) return () => undefined;
+  const session = navigator.mediaSession;
+  mediaOwner = video;
+  try {
+    session.metadata = new MediaMetadata({
+      title,
+      artist: "DawnClips",
+      artwork: art ? [{ src: art, sizes: "640x360", type: "image/jpeg" }] : [],
+    });
+    session.playbackState = "playing";
+    session.setActionHandler("play", () => void video.play().catch(() => undefined));
+    session.setActionHandler("pause", () => video.pause());
+  } catch {
+    // Media Session is optional; playback works without it.
+  }
+  return () => {
+    if (mediaOwner !== video) return;
+    mediaOwner = null;
+    try {
+      session.playbackState = "paused";
+      session.setActionHandler("play", null);
+      session.setActionHandler("pause", null);
+    } catch {
+      // ignore
+    }
+  };
+}
+
 /** The first frame is painted by loading the file at 0.001s, so a card never shows a black box. */
 const previewSource = (url: string) => `${url}#t=0.001`;
 
@@ -41,6 +97,16 @@ function mayPlayWithSound() {
 
 const rateLabel = (rate: number) => `${rate}x`;
 
+/** The most one watch report may carry; the endpoint refuses more (a looping video can run for hours before it is paused). */
+const MAX_WATCH_SECONDS = 21_600;
+
+/**
+ * A phone: a window below Tailwind's `md`, or a short landscape window on a touch screen (a phone turned sideways, which is
+ * wider than `md`). Phones have their own volume buttons, so the speaker is not shown there, and the speed control is only
+ * shown in full screen. Wider windows keep every control.
+ */
+const phoneOnly = "max-md:hidden [@media(orientation:landscape)_and_(max-height:500px)_and_(pointer:coarse)]:hidden";
+
 type FullscreenVideo = HTMLVideoElement & { webkitEnterFullscreen?: () => void };
 
 const subscribeNothing = () => () => undefined;
@@ -51,11 +117,14 @@ const fullscreenSupported = () =>
 /** White text with a soft shadow, so the time and speed stay readable over a bright picture. */
 const controlText = "font-sans text-white [text-shadow:0_1px_2px_rgb(0_0_0/0.65)]";
 
-/** Previous / next arrows on the left and right edge of the picture. */
+/** The up / down arrows (TikTok style): a stacked pair at the right edge of the picture. */
 const arrowButton =
-  "absolute top-1/2 z-10 flex h-11 w-11 -translate-y-1/2 items-center justify-center rounded-full bg-black/55 text-white backdrop-blur-sm transition-opacity hover:bg-black/75 focus-visible:outline-white disabled:cursor-default disabled:hover:bg-black/55";
+  "flex h-11 w-11 items-center justify-center rounded-full bg-black/55 text-white backdrop-blur-sm transition-opacity hover:bg-black/75 focus-visible:outline-white disabled:cursor-default disabled:hover:bg-black/55";
 
-/** Where the arrows lead. A missing handler shows that arrow dimmed and disabled (nothing before / after this clip). */
+/**
+ * Where the arrows lead: up is the previous video, down is the next one. A missing handler shows that arrow dimmed and
+ * disabled (nothing before / after this clip). With auto-play on, a video that ends opens the next one by itself.
+ */
 export type PlayerNavigation = { onPrevious?: () => void; onNext?: () => void };
 
 /** Vertical volume track (Threads style). Drag, click or use the arrow keys. */
@@ -152,6 +221,8 @@ export function VideoPlayer({
   const hideTimer = useRef<number | undefined>(undefined);
   const counted = useRef(false);
   const pendingSeek = useRef<number | null>(startAt > 0 ? startAt : null);
+  // Set when the viewer opens a video that was paused in the mini player: the next automatic start is skipped once.
+  const skipAutoplay = useRef(false);
   const volumeHover = useRef(false);
   const playStamp = useRef<number | null>(null);
   const watchedMs = useRef(0);
@@ -191,6 +262,8 @@ export function VideoPlayer({
   const stalled = useDelayedFlag(waiting);
   const [recent, setRecent] = useState(false);
   const [fullscreen, setFullscreen] = useState(false);
+  // Auto-play (the viewer's toggle): when a video ends, the next one opens by itself.
+  const [autoplayNext, setAutoplayNext] = useAutoplayNext();
   const viewer = variant === "viewer";
   const fullscreenAllowed = allowFullscreen ?? viewer;
   const canFullscreen = useSyncExternalStore(subscribeNothing, fullscreenSupported, () => false) && fullscreenAllowed;
@@ -201,7 +274,7 @@ export function VideoPlayer({
       watchedMs.current += performance.now() - playStamp.current;
       playStamp.current = null;
     }
-    const seconds = Math.round(watchedMs.current / 1000);
+    const seconds = Math.min(Math.round(watchedMs.current / 1000), MAX_WATCH_SECONDS);
     watchedMs.current = 0;
     if (seconds < 2 || typeof navigator.sendBeacon !== "function") return;
     navigator.sendBeacon(`/api/clips/${clipId}/watch`, new Blob([JSON.stringify({ seconds })], { type: "application/json" }));
@@ -341,37 +414,11 @@ export function VideoPlayer({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Lets the OS and the browser treat this as media: lock-screen and notification controls, and a
-  // tab that is not throttled like an idle page when it plays with sound.
+  // Lock-screen and notification controls while this player plays (see claimMediaSession).
   useEffect(() => {
     const video = videoRef.current;
-    if (!playing || !video || !("mediaSession" in navigator)) return;
-    const session = navigator.mediaSession;
-    mediaOwner = video;
-    try {
-      const art = playback?.poster ?? poster;
-      session.metadata = new MediaMetadata({
-        title,
-        artist: "DawnClips",
-        artwork: art ? [{ src: art, sizes: "640x360", type: "image/jpeg" }] : [],
-      });
-      session.playbackState = "playing";
-      session.setActionHandler("play", () => void video.play().catch(() => undefined));
-      session.setActionHandler("pause", () => video.pause());
-    } catch {
-      // Media Session is optional; playback works without it.
-    }
-    return () => {
-      if (mediaOwner !== video) return;
-      mediaOwner = null;
-      try {
-        session.playbackState = "paused";
-        session.setActionHandler("play", null);
-        session.setActionHandler("pause", null);
-      } catch {
-        // ignore
-      }
-    };
+    if (!playing || !video) return;
+    return claimMediaSession(video, title, playback?.poster ?? poster);
   }, [playing, title, poster, playback?.poster]);
 
   // The volume slider opens on hover over the speaker control. On touch devices,
@@ -602,6 +649,41 @@ export function VideoPlayer({
       void play(true);
     },
     currentTime: () => videoRef.current?.currentTime ?? 0,
+    resumeAt(seconds, shouldPlay, sound) {
+      const video = videoRef.current;
+      if (!shouldPlay) skipAutoplay.current = true;
+      // Mute, volume and speed come back as they were in the mini player (a paused video never starts, so nothing else sets them).
+      if (video && sound) {
+        video.muted = sound.muted;
+        video.volume = sound.volume;
+        video.playbackRate = sound.rate;
+        setMutedState(sound.muted);
+        setVolume(sound.volume);
+        setRate(sound.rate);
+      }
+      if (video && video.readyState >= 1) video.currentTime = Math.min(seconds, video.duration || seconds);
+      else pendingSeek.current = seconds;
+    },
+    handOff() {
+      const video = videoRef.current;
+      const source = playbackRef.current;
+      if (!video || !source) return null;
+      const state: PlayerHandOff = {
+        url: source.url,
+        expiresAt: source.expiresAt,
+        poster: source.poster ?? poster ?? null,
+        at: video.currentTime,
+        playing: !video.paused && !video.ended,
+        muted: video.muted,
+        volume: video.volume,
+        rate: video.playbackRate,
+      };
+      // The mini player carries on from this second: two copies must never play at once. Nothing is rewound.
+      video.pause();
+      setMenu(null);
+      flushWatch();
+      return state;
+    },
     /** Pause and rewind (used when the viewer is closed). */
     stop() {
       const video = videoRef.current;
@@ -620,6 +702,10 @@ export function VideoPlayer({
     if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
     if (window.localStorage.getItem("dawnclips:autoplay") === "0") return;
     const timer = window.setTimeout(() => {
+      if (skipAutoplay.current) {
+        skipAutoplay.current = false;
+        return;
+      }
       void play(false);
     }, 0);
     return () => window.clearTimeout(timer);
@@ -727,6 +813,10 @@ export function VideoPlayer({
     }
   }
 
+  // In the viewer, with Auto-play off (or no Auto-play switch to turn on, as for a clip with no Previous / Next), a video that
+  // reaches the end starts again by itself, like TikTok's. With Auto-play on it ends and the next video opens instead. Cards in a
+  // list play once. The browser's own loop is seamless and keeps the video "playing", so the end handler below never runs.
+  const loopVideo = viewer && !(autoplayNext && navigation);
   const percent = duration ? Math.min(100, (progress / duration) * 100) : 0;
   const showControls = !playing || recent || menu !== null;
   const iconButton =
@@ -759,12 +849,17 @@ export function VideoPlayer({
           src={initialSrc}
           playsInline
           muted
+          loop={loopVideo}
           preload={playback ? (viewer || active ? "auto" : near ? "metadata" : "none") : "none"}
           onClick={onSurfaceClick}
           onPlay={(event) => {
             for (const other of players) {
               if (other !== event.currentTarget && !other.paused) other.pause();
             }
+            // Opening a clip replaces the mini player; a card in a list only quiets it when it plays with sound
+            // (a muted autoplay preview in the feed leaves the mini player alone).
+            if (viewer) closeMini();
+            else if (!event.currentTarget.muted) pauseMini();
             setPlaying(true);
             playStamp.current = performance.now();
           }}
@@ -776,7 +871,9 @@ export function VideoPlayer({
           }}
           onPlaying={() => setWaiting(false)}
           onCanPlay={() => setWaiting(false)}
-          onSeeked={() => setWaiting(false)}
+          onSeeked={() => {
+            setWaiting(false);
+          }}
           onPause={() => {
             setWaiting(false);
             setPlaying(false);
@@ -788,6 +885,11 @@ export function VideoPlayer({
           onEnded={() => {
             setPlaying(false);
             flushWatch();
+            // Auto-play is on and there is a next video: open it, like the Down arrow (and from full screen, stay in full
+            // screen). Nothing happens from a viewer that is not on screen. The next video starts under the same rules as any
+            // other opened clip (the "Auto-play" setting and reduced motion still apply).
+            const node = containerRef.current;
+            if (autoplayNext && navigation?.onNext && node && node.getClientRects().length > 0) navigate(navigation.onNext);
           }}
           onVolumeChange={() => {
             const video = videoRef.current;
@@ -849,13 +951,14 @@ export function VideoPlayer({
           </div>
         ) : null}
 
-        {/* Previous / next video, at the left and right edge. Hidden (and not clickable) with the rest of the controls, so a tap on the picture never lands on one by accident. */}
+        {/* The up / down arrows: Up plays the previous video, Down plays the next one. Hidden (and not clickable) with the rest of
+            the controls, so a tap on the picture never lands on one by accident. */}
         {navigation ? (
-          <>
+          <div className="pointer-events-none absolute right-2 top-1/2 z-10 flex -translate-y-1/2 flex-col gap-3 sm:right-3">
             {([
-              { key: "previous", label: "Previous video", go: navigation.onPrevious, side: "left-2 sm:left-3", Icon: ChevronLeft },
-              { key: "next", label: "Next video", go: navigation.onNext, side: "right-2 sm:right-3", Icon: ChevronRight },
-            ] as const).map(({ key, label, go, side, Icon }) => (
+              { key: "previous", label: "Previous video", go: navigation.onPrevious, Icon: ChevronUp },
+              { key: "next", label: "Next video", go: navigation.onNext, Icon: ChevronDown },
+            ] as const).map(({ key, label, go, Icon }) => (
               <button
                 key={key}
                 type="button"
@@ -865,10 +968,9 @@ export function VideoPlayer({
                 onClick={() => navigate(go)}
                 className={cn(
                   arrowButton,
-                  side,
                   // Dimmed when there is nothing in that direction; fully hidden together with the other controls.
                   showControls
-                    ? go ? "opacity-100" : "opacity-40"
+                    ? go ? "pointer-events-auto opacity-100" : "pointer-events-auto opacity-40"
                     : go
                       ? "pointer-events-none opacity-0 group-hover:pointer-events-auto group-hover:opacity-100 group-focus-within:pointer-events-auto group-focus-within:opacity-100"
                       : "pointer-events-none opacity-0 group-hover:opacity-40 group-focus-within:opacity-40",
@@ -877,7 +979,43 @@ export function VideoPlayer({
                 <Icon aria-hidden="true" className="h-6 w-6" strokeWidth={2.4} />
               </button>
             ))}
-          </>
+          </div>
+        ) : null}
+
+        {/* Auto-play (YouTube's toggle): when a video ends, the next one starts after a short "Up next" countdown.
+            Top right, clear of the viewer's hide-details button on wide screens. Off until the person turns it on. */}
+        {navigation ? (
+          <div
+            className={cn(
+              "absolute right-3 top-3 z-10 transition-opacity landscape-short:right-16 lg:right-16",
+              showControls
+                ? "opacity-100"
+                : "pointer-events-none opacity-0 group-hover:pointer-events-auto group-hover:opacity-100 group-focus-within:pointer-events-auto group-focus-within:opacity-100",
+            )}
+          >
+            <span className="group/tip relative flex">
+              <button
+                type="button"
+                role="switch"
+                aria-checked={autoplayNext}
+                aria-label="Auto-play next video"
+                onClick={() => setAutoplayNext(!autoplayNext)}
+                className="flex h-10 items-center rounded-full bg-black/55 px-2.5 backdrop-blur-sm transition-colors hover:bg-black/75 focus-visible:outline-white"
+              >
+                <span className={cn("relative h-5 w-9 rounded-full transition-colors", autoplayNext ? "bg-white" : "bg-white/35")}>
+                  <span
+                    className={cn(
+                      "absolute left-0 top-0 flex h-5 w-5 items-center justify-center rounded-full text-white transition-transform",
+                      autoplayNext ? "translate-x-4 bg-neutral-900" : "translate-x-0 bg-neutral-700",
+                    )}
+                  >
+                    {autoplayNext ? <Play aria-hidden="true" className="h-2.5 w-2.5" fill="currentColor" /> : <Pause aria-hidden="true" className="h-2.5 w-2.5" fill="currentColor" />}
+                  </span>
+                </span>
+              </button>
+              <ControlTooltip label={autoplayNext ? "Auto-play is on" : "Auto-play is off"} side="bottom" align="end" />
+            </span>
+          </div>
         ) : null}
 
         {/* Thin progress line that stays visible while the controls are hidden. */}
@@ -895,9 +1033,12 @@ export function VideoPlayer({
             showControls ? "opacity-100" : "opacity-0",
           )}
         >
-          <button type="button" aria-label={playLabel(playing)} title={playLabel(playing)} onClick={toggle} className={iconButton}>
-            {playing ? <Pause aria-hidden="true" className="h-5 w-5" fill="currentColor" /> : <Play aria-hidden="true" className="h-5 w-5" fill="currentColor" />}
-          </button>
+          <span className="group/tip relative flex">
+            <button type="button" aria-label={playLabel(playing)} aria-keyshortcuts="K" onClick={toggle} className={iconButton}>
+              {playing ? <Pause aria-hidden="true" className="h-5 w-5" fill="currentColor" /> : <Play aria-hidden="true" className="h-5 w-5" fill="currentColor" />}
+            </button>
+            <ControlTooltip label={playing ? "Pause" : "Play"} keys="K" align="start" />
+          </span>
           <span className={cn(controlText, "w-[5.25rem] shrink-0 text-[13px] font-medium tabular-nums tracking-tight")} aria-hidden="true">
             {formatDuration(progress)} / {formatDuration(duration)}
           </span>
@@ -919,10 +1060,10 @@ export function VideoPlayer({
             className="range min-w-0 flex-1"
           />
 
-          {/* Volume: hover over the speaker to reveal the slider; tapping the speaker also opens it. */}
+          {/* Volume: hover over the speaker to reveal the slider; tapping the speaker also opens it. Not on a phone (its own volume buttons). */}
           <div
             data-popover
-            className="relative"
+            className={cn("relative", phoneOnly)}
             onMouseEnter={() => {
               volumeHover.current = true;
               setMenu("volume");
@@ -939,19 +1080,17 @@ export function VideoPlayer({
                 </div>
               </div>
             ) : null}
-            <button
-              type="button"
-              aria-label={soundLabel}
-              title={soundLabel}
-              onClick={toggleMute}
-              className={iconButton}
-            >
-              <VolumeIcon aria-hidden="true" className="h-5 w-5" />
-            </button>
+            <span className="group/tip relative flex">
+              <button type="button" aria-label={soundLabel} aria-keyshortcuts="M" onClick={toggleMute} className={iconButton}>
+                <VolumeIcon aria-hidden="true" className="h-5 w-5" />
+              </button>
+              {/* The volume slider opens above the speaker on hover; the label goes above that. */}
+              <ControlTooltip label={muted || volume === 0 ? "Unmute" : "Mute"} keys="M" raised={menu === "volume"} />
+            </span>
           </div>
 
-          {/* Playback speed, 1x to 2x. */}
-          <div data-popover className="relative">
+          {/* Playback speed, 0.75x to 2x. On a phone only in full screen. */}
+          <div data-popover className={cn("relative", !fullscreen && phoneOnly)}>
             {menu === "speed" ? (
               <div role="radiogroup" aria-label="Playback speed" className="absolute bottom-full right-0 mb-1 w-20 rounded-xl bg-neutral-900/95 p-1 shadow-lg ring-1 ring-white/15">
                 {[...playbackRates].reverse().map((option) => (
@@ -971,31 +1110,36 @@ export function VideoPlayer({
                 ))}
               </div>
             ) : null}
-            <button
-              type="button"
-              aria-label={`Playback speed ${rateLabel(rate)}`}
-              title={`Playback speed ${rateLabel(rate)}`}
-              aria-haspopup="true"
-              aria-expanded={menu === "speed"}
-              onClick={() => setMenu((current) => (current === "speed" ? null : "speed"))}
-              className={cn(controlText, "flex h-10 min-w-10 shrink-0 items-center justify-center rounded-full px-2 text-[13px] font-semibold tabular-nums hover:bg-white/15 focus-visible:outline-white")}
-            >
-              {rateLabel(rate)}
-            </button>
+            <span className="group/tip relative flex">
+              <button
+                type="button"
+                aria-label={`Playback speed ${rateLabel(rate)}`}
+                aria-haspopup="true"
+                aria-expanded={menu === "speed"}
+                onClick={() => setMenu((current) => (current === "speed" ? null : "speed"))}
+                className={cn(controlText, "flex h-10 min-w-10 shrink-0 items-center justify-center rounded-full px-2 text-[13px] font-semibold tabular-nums hover:bg-white/15 focus-visible:outline-white")}
+              >
+                {rateLabel(rate)}
+              </button>
+              {/* The list of speeds opens over the button, so the label only shows while it is closed. */}
+              {menu === "speed" ? null : <ControlTooltip label={`Playback speed ${rateLabel(rate)}`} />}
+            </span>
           </div>
 
           {/* Full screen (F). Only where the browser has it. */}
           {canFullscreen ? (
-            <button
-              type="button"
-              aria-label={fullscreen ? "Exit full screen" : "Full screen"}
-              title={fullscreen ? "Exit full screen" : "Full screen"}
-              aria-keyshortcuts="F"
-              onClick={() => void toggleFullscreen()}
-              className={iconButton}
-            >
-              {fullscreen ? <Minimize aria-hidden="true" className="h-5 w-5" /> : <Maximize aria-hidden="true" className="h-5 w-5" />}
-            </button>
+            <span className="group/tip relative flex">
+              <button
+                type="button"
+                aria-label={fullscreen ? "Exit full screen" : "Full screen"}
+                aria-keyshortcuts="F"
+                onClick={() => void toggleFullscreen()}
+                className={iconButton}
+              >
+                {fullscreen ? <Minimize aria-hidden="true" className="h-5 w-5" /> : <Maximize aria-hidden="true" className="h-5 w-5" />}
+              </button>
+              <ControlTooltip label={fullscreen ? "Exit full screen" : "Full screen"} keys="F" align="end" />
+            </span>
           ) : null}
         </div>
       </div>

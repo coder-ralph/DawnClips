@@ -138,11 +138,12 @@ test("the player has a full screen button, K/M/F, and previous/next arrows, with
   assert.match(player, /playerShortcut\(event\)/);
   assert.match(player, /requestFullscreen/);
   assert.match(player, /webkitEnterFullscreen/, "iPhone Safari only offers full screen through the native player");
-  // Previous / next: left and right arrows, named, disabled when there is nowhere to go.
+  // Previous / next: an up and a down arrow (TikTok style), named, disabled when there is nowhere to go.
   assert.match(player, /label: "Previous video"/);
   assert.match(player, /label: "Next video"/);
-  assert.match(player, /Icon: ChevronLeft/);
-  assert.match(player, /Icon: ChevronRight/);
+  assert.match(player, /Icon: ChevronUp/);
+  assert.match(player, /Icon: ChevronDown/);
+  assert.doesNotMatch(player, /ChevronLeft|ChevronRight/, "the left and right arrows are gone");
   assert.match(player, /disabled=\{!go\}/);
   // The arrows cannot be tapped while hidden.
   assert.match(player, /pointer-events-none opacity-0/);

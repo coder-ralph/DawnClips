@@ -41,6 +41,45 @@ export function useMutedPreference() {
   return [muted, setMuted] as const;
 }
 
+const AUTOPLAY_KEY = "dawnclips:autoplay-next";
+const AUTOPLAY_EVENT = "dawnclips:autoplay-next-change";
+
+let memoryAutoplay: boolean | null = null;
+
+function readAutoplayNext() {
+  if (memoryAutoplay !== null) return memoryAutoplay;
+  try {
+    // Off unless the person turned it on: a clip that ends stays put, as it always has.
+    return window.localStorage.getItem(AUTOPLAY_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
+function subscribeAutoplayNext(onChange: () => void) {
+  window.addEventListener("storage", onChange);
+  window.addEventListener(AUTOPLAY_EVENT, onChange);
+  return () => {
+    window.removeEventListener("storage", onChange);
+    window.removeEventListener(AUTOPLAY_EVENT, onChange);
+  };
+}
+
+/** The viewer's auto-play toggle: when a video ends, the next one in the viewer starts. Always `false` on the server so hydration matches. */
+export function useAutoplayNext() {
+  const on = useSyncExternalStore(subscribeAutoplayNext, readAutoplayNext, () => false);
+  const setOn = (next: boolean) => {
+    memoryAutoplay = next;
+    try {
+      window.localStorage.setItem(AUTOPLAY_KEY, next ? "1" : "0");
+    } catch {
+      // Storage can be unavailable (private mode); the event still updates every open player.
+    }
+    window.dispatchEvent(new Event(AUTOPLAY_EVENT));
+  };
+  return [on, setOn] as const;
+}
+
 /**
  * Sound for this visit, shared by every player on the page.
  * `on: null` means the visitor has not touched the speaker yet: feed clips start muted, and the viewer

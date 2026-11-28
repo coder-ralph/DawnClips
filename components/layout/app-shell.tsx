@@ -12,6 +12,7 @@ import { OpenUploadButton } from "@/components/upload/open-upload-button";
 import { PhotoComposer } from "@/components/upload/photo-composer";
 import { PublishChooser } from "@/components/upload/publish-chooser";
 import { UploadModal } from "@/components/upload/upload-modal";
+import { MiniPlayer } from "@/components/video/mini-player";
 import { r2Configured } from "@/lib/r2";
 import { buttonClasses } from "@/components/ui/button";
 import { Logo } from "@/components/ui/logo";
@@ -130,6 +131,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           <MobileNavIsland />
         </Suspense>
       </div>
+      {/* Lives in the shell, so a minimized clip keeps playing while the pages behind it change. */}
+      <MiniPlayer />
     </ToastProvider>
   );
 }

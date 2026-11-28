@@ -1,6 +1,6 @@
 "use client";
 
-import { Bookmark, Heart, MessageCircle, Share, Tags, X } from "lucide-react";
+import { Bookmark, ChevronDown, Heart, MessageCircle, Share, Tags, X } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { HeroChips } from "@/components/feed/clip-card";
@@ -15,6 +15,10 @@ import { getViewerSeed, viewerIdFromPath, type ViewerSeed } from "@/lib/viewer-s
 
 const roundButton =
   "flex h-10 w-10 items-center justify-center rounded-full bg-black/60 text-white backdrop-blur-sm transition duration-150 hover:bg-neutral-700/85 motion-safe:active:scale-95 focus-visible:outline-white";
+
+/** Same bare corner arrow as the finished viewer's minimize button, so nothing changes shape when the clip arrives. */
+const minimizeButton =
+  "flex h-11 w-11 items-center justify-center rounded-full text-white transition duration-150 hover:bg-white/15 motion-safe:active:scale-95 focus-visible:outline-white";
 
 function Count({ value }: { value: number | undefined }) {
   return value === undefined ? <Skeleton className="h-4 w-4" /> : <span>{formatCount(value)}</span>;
@@ -68,16 +72,23 @@ export function ClipViewerSkeleton() {
           // eslint-disable-next-line @next/next/no-img-element
           <img src={poster} alt="" className="h-full w-full object-contain" />
         ) : null}
+        {/* Same two buttons as the finished viewer: a video on a phone shows the minimize arrow, everything else the X. Nothing is
+            playing yet, so the arrow just leaves. */}
         <button
           ref={closeRef}
           type="button"
           onClick={() => router.back()}
           aria-label={photo ? "Close post" : "Close video"}
           title={photo ? "Close post" : "Close video"}
-          className={cn(roundButton, "absolute left-3 top-3 z-10")}
+          className={cn(roundButton, "absolute left-3 top-3 z-10", !photo && "max-md:hidden")}
         >
           <X aria-hidden="true" className="h-5 w-5" />
         </button>
+        {photo ? null : (
+          <button type="button" onClick={() => router.back()} aria-label="Close video" title="Close video" className={cn(minimizeButton, "absolute left-1 top-1 z-10 md:hidden")}>
+            <ChevronDown aria-hidden="true" strokeWidth={2.4} className="h-7 w-7 drop-shadow-[0_1px_2px_rgb(0_0_0/0.7)]" />
+          </button>
+        )}
       </div>
       <aside
         aria-label="Details and comments"
