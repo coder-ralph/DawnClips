@@ -1,6 +1,6 @@
 "use client";
 
-import { ChevronLeft, ChevronRight, Lock, MessageCircle, Pin, X } from "lucide-react";
+import { ChevronDown, ChevronLeft, ChevronRight, Lock, MessageCircle, Pin, X } from "lucide-react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { ClipPatch } from "@/components/clip/edit-clip-dialog";
@@ -17,6 +17,7 @@ import { RelativeTime } from "@/components/ui/relative-time";
 import { ShareButton } from "@/components/ui/share-button";
 import { VideoPlayer, pauseAllPlayers, type PlayerController } from "@/components/video/video-player";
 import { imageFromParam } from "@/lib/carousel";
+import { clearMiniResume, closeMini, isMobileViewport, peekMiniResume, showMini } from "@/lib/mini-player";
 import type { Playback } from "@/lib/playback-cache";
 import { cn } from "@/lib/utils";
 import { formatCount } from "@/lib/video";
@@ -29,9 +30,15 @@ import { seedViewer, viewerIdFromPath } from "@/lib/viewer-seed";
 const roundButton =
   "flex h-10 w-10 items-center justify-center rounded-full bg-black/60 text-white backdrop-blur-sm transition duration-150 hover:bg-neutral-700/85 motion-safe:active:scale-95 focus-visible:outline-white";
 
+/** YouTube's minimize arrow: a bare chevron in the corner of the picture (no disc), with a soft shadow so it reads over a bright frame. */
+const minimizeButton =
+  "flex h-11 w-11 items-center justify-center rounded-full text-white transition duration-150 hover:bg-white/15 motion-safe:active:scale-95 focus-visible:outline-white";
+
 /**
- * Media viewer. Left: the video with a close button and an arrow that hides the side
- * panel. Right: creator, text, moments, actions and comments. Below `lg` the panel sits under the video.
+ * Media viewer. Left: the video with a close button (on a phone, a video has YouTube's minimize arrow as well) and an arrow
+ * that hides the side panel. Right: creator, text, moments, actions and comments. Below `lg` the panel sits under the video.
+ * On a phone, minimizing (the arrow, or the back button) turns the video into the mini player (components/video/mini-player.tsx);
+ * wider windows behave exactly as before: close stops the video, and the back button just goes back.
  * `mode="modal"` is the intercepted route over the previous page; `mode="page"` is a direct visit.
  */
 export function ClipViewer({
@@ -76,24 +83,95 @@ export function ClipViewer({
 
   const controller = useRef<PlayerController>(null);
   const closeRef = useRef<HTMLButtonElement>(null);
+  const minimizeRef = useRef<HTMLButtonElement>(null);
+  const rootRef = useRef<HTMLDivElement>(null);
+  // Set once this viewer is on its way out (closed or minimized), so the back navigation it causes is not handled a second time.
+  const leaving = useRef(false);
   const [panelOpen, setPanelOpen] = useState(true);
   const [text, setText] = useState({ title: clip.title, description: clip.description, heroTags: clip.heroTags, editedAt: clip.editedAt ?? null });
   const [saved, setSaved] = useState(initialSaved);
   const [pinned, setPinned] = useState(Boolean(clip.pinnedAt));
   const applyEdit = (patch: ClipPatch) => setText(patch);
 
-  const close = useCallback(() => {
-    // Stop the video right away: the route change can take a moment, and the player is only
-    // unmounted once it completes.
-    controller.current?.stop();
+  const leave = useCallback(() => {
     if (mode === "modal") router.back();
     else router.push("/");
   }, [mode, router]);
 
-  // Anything still playing on the page behind the viewer (a feed card) is paused while it is open.
+  const close = useCallback(() => {
+    leaving.current = true;
+    // Stop the video right away: the route change can take a moment, and the player is only
+    // unmounted once it completes.
+    controller.current?.stop();
+    leave();
+  }, [leave]);
+
+  /**
+   * The down arrow and the phone's back button: the video carries on in the mini player over the page behind, exactly where
+   * it was and playing or paused as it was. `navigate` is false when the browser is already going back (the back button).
+   * Phones only: on a wider window the back button leaves the video as it always did, and Close stops it.
+   * Before the video address is known there is nothing to carry on, so it simply closes.
+   */
+  const minimize = useCallback(
+    (navigate: boolean) => {
+      if (leaving.current || !isMobileViewport()) return;
+      const handOff = photo ? null : controller.current?.handOff();
+      if (handOff) {
+        leaving.current = true;
+        showMini({ id: clip.id, title: text.title || clip.title || "Video", ...handOff });
+        if (navigate) leave();
+      } else if (navigate) {
+        close();
+      }
+    },
+    [photo, clip.id, clip.title, text.title, leave, close],
+  );
+
+  // The phone's back button (or the browser's) while a video is open: minimize instead of just stopping it. The video has to be
+  // read before the router restores the page behind, and a listener added by an effect can miss that moment: in Chromium the
+  // router's own work on a history change gets the viewer unmounted before such a popstate listener runs (probed with a real
+  // Back). The Navigation API's `navigate` event comes first, with the viewer still on screen, so it is the main hook; popstate
+  // (capture phase, same checks) covers browsers without it. Whichever comes first wins: minimize() ignores the second.
+  // A viewer the router keeps mounted but hidden (a clip closed earlier) never reacts, and neither does a change of the address
+  // that stays on this clip.
   useEffect(() => {
+    if (photo) return;
+    const leaveToward = (pathname: string) => {
+      if (viewerIdFromPath(pathname) === clip.id) return;
+      if (!rootRef.current || rootRef.current.getClientRects().length === 0) return;
+      minimize(false);
+    };
+    const onPopState = () => leaveToward(window.location.pathname);
+    const navigation = (window as Window & { navigation?: EventTarget }).navigation;
+    const onNavigate = (event: Event) => {
+      const { navigationType, destination } = event as Event & { navigationType?: string; destination?: { url?: string } };
+      if (navigationType !== "traverse" || !destination?.url) return;
+      try {
+        leaveToward(new URL(destination.url, window.location.href).pathname);
+      } catch {
+        // An address that cannot be read is left to popstate.
+      }
+    };
+    navigation?.addEventListener("navigate", onNavigate);
+    window.addEventListener("popstate", onPopState, true);
+    return () => {
+      navigation?.removeEventListener("navigate", onNavigate);
+      window.removeEventListener("popstate", onPopState, true);
+    };
+  }, [photo, clip.id, minimize]);
+
+  // Runs each time the viewer appears, including when the router brings back a viewer it kept mounted but hidden (state set up at
+  // the first mount is stale then, which is why this is an effect and not initial state). Anything still playing on the page
+  // behind (a feed card) is paused, the mini player gives way, and a clip opened from the mini player carries on from the
+  // second it was at, playing or paused as it was.
+  useEffect(() => {
+    leaving.current = false;
     pauseAllPlayers();
-  }, []);
+    closeMini();
+    const resume = peekMiniResume(clip.id);
+    if (resume) controller.current?.resumeAt(resume.at, resume.playing, { muted: resume.muted, volume: resume.volume, rate: resume.rate });
+    clearMiniResume();
+  }, [clip.id]);
 
   // Previous / Next video (public videos, the ones that have a "More clips" list). See lib/viewer-playlist.ts.
   const hasNavigation = !photo && clip.visibility === "public";
@@ -114,12 +192,15 @@ export function ClipViewer({
     },
     [clip.id, router],
   );
-  const navigation = hasNavigation ? { onPrevious: hasPrevious ? () => goTo("previous") : undefined, onNext: hasNext ? () => goTo("next") : undefined } : null;
+  const navigation = hasNavigation
+    ? { onPrevious: hasPrevious ? () => goTo("previous") : undefined, onNext: hasNext ? () => goTo("next") : undefined }
+    : null;
 
   useEffect(() => {
     const previous = document.body.style.overflow;
     document.body.style.overflow = "hidden";
-    closeRef.current?.focus();
+    // The arrow a phone shows, or the close button everywhere else (the other one is not displayed, and cannot take focus).
+    (isMobileViewport() && minimizeRef.current ? minimizeRef : closeRef).current?.focus();
     const onKey = (event: KeyboardEvent) => {
       if (event.key !== "Escape" || event.defaultPrevented) return;
       // Let an open menu or dialog handle Escape first.
@@ -141,7 +222,7 @@ export function ClipViewer({
   }, []);
 
   return (
-    <div role="dialog" aria-modal="true" data-media-viewer aria-label={`${text.title || (photo ? "Photo post" : "Clip")} by ${clip.displayName}`} className="fixed inset-0 z-50 flex flex-col bg-black landscape-short:flex-row lg:flex-row">
+    <div ref={rootRef} role="dialog" aria-modal="true" data-media-viewer aria-label={`${text.title || (photo ? "Photo post" : "Clip")} by ${clip.displayName}`} className="fixed inset-0 z-50 flex flex-col bg-black landscape-short:flex-row lg:flex-row">
       {/* On a phone the video is pinned at the top at 16:9, edge to edge, and the details and comments scroll under it (like YouTube);
           a photo post keeps the taller frame, because portrait photos need the height. Wider screens put the details beside it. */}
       <div
@@ -150,9 +231,15 @@ export function ClipViewer({
           photo ? "h-[40dvh]" : "aspect-video max-h-[45dvh]",
         )}
       >
-        <button ref={closeRef} type="button" onClick={close} aria-label={photo ? "Close post" : "Close video"} title={photo ? "Close post" : "Close video"} className={cn(roundButton, "absolute left-3 top-3 z-10")}>
+        {/* A video on a phone shows the minimize arrow instead of the X (`max-md:hidden`); every other case keeps the X. */}
+        <button ref={closeRef} type="button" onClick={close} aria-label={photo ? "Close post" : "Close video"} title={photo ? "Close post" : "Close video"} className={cn(roundButton, "absolute left-3 top-3 z-10", !photo && "max-md:hidden")}>
           <X aria-hidden="true" className="h-5 w-5" />
         </button>
+        {photo ? null : (
+          <button ref={minimizeRef} type="button" onClick={() => minimize(true)} aria-label="Minimize video" title="Minimize" className={cn(minimizeButton, "absolute left-1 top-1 z-10 md:hidden")}>
+            <ChevronDown aria-hidden="true" strokeWidth={2.4} className="h-7 w-7 drop-shadow-[0_1px_2px_rgb(0_0_0/0.7)]" />
+          </button>
+        )}
         <button
           type="button"
           onClick={() => setPanelOpen((open) => !open)}
@@ -174,6 +261,10 @@ export function ClipViewer({
             source={playback}
             controllerRef={controller}
             variant="viewer"
+            // Playing again clears the "on its way out" mark, in case the router reuses this viewer for the same clip.
+            onPlay={() => {
+              leaving.current = false;
+            }}
             startAt={startAt}
             navigation={navigation}
           />
