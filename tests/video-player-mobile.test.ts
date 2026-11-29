@@ -4,7 +4,7 @@ import test from "node:test";
 import { imageFromParam, shouldLoadImage, widenRange } from "../lib/carousel";
 import { isEditableTarget, playerShortcut } from "../lib/player-keys";
 import { FULLSCREEN_RESUME_MS, requestFullscreenResume, takeFullscreenResume } from "../lib/player-prefs";
-import { emptyPlaylist, enter, MAX_TRAIL, moveTo, neighbours, type PlaylistEntry, type PlaylistState, type UpNext } from "../lib/viewer-playlist";
+import { emptyPlaylist, enter, MAX_TRAIL, moveTo, neighbours, upcomingClips, type PlaylistEntry, type PlaylistState, type UpNext } from "../lib/viewer-playlist";
 
 const read = (path: string) => readFileSync(new URL(`../${path}`, import.meta.url), "utf8");
 const strip = (source: string) => source.replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:])\/\/.*$/gm, "$1");
@@ -240,4 +240,18 @@ test("moving to a clip that is not in the trail never mistakes it for the previo
   const first = enter(emptyPlaylist, clip("a"));
   assert.equal(moveTo(first, clip("zzz")).position, 0, "not found is not 'one step back'");
   assert.equal(moveTo(first, clip("zzz")).expected, "zzz");
+});
+
+test("upcomingClips lists what Next would take, in order: clips ahead in the session, then the unwatched \"More clips\"", () => {
+  const upNext: UpNext = { forId: "b", items: list("a", "c", "d", "e") };
+  let state: PlaylistState = enter(emptyPlaylist, clip("a"));
+  state = enter(moveTo(state, clip("b")), clip("b"));
+  state = enter(moveTo(state, clip("c")), clip("c"));
+  state = enter(moveTo(state, clip("b")), clip("b")); // went back: c is still ahead
+  assert.deepEqual(upcomingClips(state, upNext, "b").map((entry) => entry.id), ["c", "d", "e"], "forward first, watched a skipped");
+  assert.deepEqual(upcomingClips(state, upNext, "b", 2).map((entry) => entry.id), ["c", "d"], "a limit");
+  assert.deepEqual(upcomingClips(state, null, "b").map((entry) => entry.id), ["c"], "no list yet: only what is ahead");
+  assert.deepEqual(upcomingClips(state, { forId: "zzz", items: list("d") }, "b").map((entry) => entry.id), ["c"], "another clip's list is never used");
+  assert.deepEqual(upcomingClips(emptyPlaylist, { forId: "a", items: list("b", "a") }, "a").map((entry) => entry.id), ["b"], "never includes the clip itself");
+  assert.deepEqual(upcomingClips(emptyPlaylist, null, "a"), []);
 });

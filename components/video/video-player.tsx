@@ -102,10 +102,15 @@ const MAX_WATCH_SECONDS = 21_600;
 
 /**
  * A phone: a window below Tailwind's `md`, or a short landscape window on a touch screen (a phone turned sideways, which is
- * wider than `md`). Phones have their own volume buttons, so the speaker is not shown there, and the speed control is only
- * shown in full screen. Wider windows keep every control.
+ * wider than `md`). Phones have their own volume buttons, so the control bar has no speaker there (it comes back while the
+ * sound is off, since the volume buttons cannot unmute a muted video), and the speed control is only shown in full screen.
+ * Cards in the feed and on profiles get a small speaker in the corner instead (see `phoneSpeaker`). Wider windows keep every
+ * control as it was.
  */
 const phoneOnly = "max-md:hidden [@media(orientation:landscape)_and_(max-height:500px)_and_(pointer:coarse)]:hidden";
+
+/** The opposite: shown on a phone only (a window below `md`, or a phone turned sideways), hidden on anything wider. */
+const phoneSpeaker = "flex md:hidden [@media(orientation:landscape)_and_(max-height:500px)_and_(pointer:coarse)]:flex";
 
 type FullscreenVideo = HTMLVideoElement & { webkitEnterFullscreen?: () => void };
 
@@ -119,7 +124,7 @@ const controlText = "font-sans text-white [text-shadow:0_1px_2px_rgb(0_0_0/0.65)
 
 /** The up / down arrows (TikTok style): a stacked pair at the right edge of the picture. */
 const arrowButton =
-  "flex h-11 w-11 items-center justify-center rounded-full bg-black/55 text-white backdrop-blur-sm transition-opacity hover:bg-black/75 focus-visible:outline-white disabled:cursor-default disabled:hover:bg-black/55";
+  "flex h-9 w-9 items-center justify-center sm:h-11 sm:w-11 rounded-full bg-black/55 text-white backdrop-blur-sm transition-opacity hover:bg-black/75 focus-visible:outline-white disabled:cursor-default disabled:hover:bg-black/55";
 
 /**
  * Where the arrows lead: up is the previous video, down is the next one. A missing handler shows that arrow dimmed and
@@ -224,6 +229,7 @@ export function VideoPlayer({
   // Set when the viewer opens a video that was paused in the mini player: the next automatic start is skipped once.
   const skipAutoplay = useRef(false);
   const volumeHover = useRef(false);
+  const volumeRef = useRef<HTMLDivElement>(null);
   const playStamp = useRef<number | null>(null);
   const watchedMs = useRef(0);
   const activeRef = useRef(active);
@@ -565,6 +571,10 @@ export function VideoPlayer({
       return;
     }
     setPlaying(true);
+    // The viewer is opened with a tap and starts with sound before the speaker was ever used. That counts as the visitor's
+    // choice for the visit, so the feed and profile cards they go back to play with sound too (and the speaker they see there
+    // says so), instead of muting again until they open a clip. A browser that refused sound leaves it as it was.
+    if (viewer && !video.muted && getSessionSound().on === null) setSessionSound({ on: true });
     onPlay?.();
     if (!counted.current) {
       counted.current = true;
@@ -818,10 +828,16 @@ export function VideoPlayer({
   // list play once. The browser's own loop is seamless and keeps the video "playing", so the end handler below never runs.
   const loopVideo = viewer && !(autoplayNext && navigation);
   const percent = duration ? Math.min(100, (progress / duration) * 100) : 0;
+  // A popup that was open when its speaker went away (a phone tap on the speaker opens the slider, then unmutes and hides it)
+  // must not stay open: it would keep the controls on screen for good.
+  useEffect(() => {
+    if (menu === "volume" && volumeRef.current && volumeRef.current.getClientRects().length === 0) setMenu(null);
+  }, [menu, muted]);
   const showControls = !playing || recent || menu !== null;
   const iconButton =
     "flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-white hover:bg-white/15 focus-visible:outline-white";
-  const VolumeIcon = muted || volume === 0 ? VolumeX : volume < 0.5 ? Volume1 : Volume2;
+  const soundOff = muted || volume === 0;
+  const VolumeIcon = soundOff ? VolumeX : volume < 0.5 ? Volume1 : Volume2;
   const soundLabel = audioLabel({ muted, volume, playing });
 
   return (
@@ -954,7 +970,7 @@ export function VideoPlayer({
         {/* The up / down arrows: Up plays the previous video, Down plays the next one. Hidden (and not clickable) with the rest of
             the controls, so a tap on the picture never lands on one by accident. */}
         {navigation ? (
-          <div className="pointer-events-none absolute right-2 top-1/2 z-10 flex -translate-y-1/2 flex-col gap-3 sm:right-3">
+          <div className="pointer-events-none absolute right-4 top-1/2 z-10 flex -translate-y-1/2 flex-col gap-2 sm:right-3 sm:gap-3">
             {([
               { key: "previous", label: "Previous video", go: navigation.onPrevious, Icon: ChevronUp },
               { key: "next", label: "Next video", go: navigation.onNext, Icon: ChevronDown },
@@ -976,18 +992,18 @@ export function VideoPlayer({
                       : "pointer-events-none opacity-0 group-hover:opacity-40 group-focus-within:opacity-40",
                 )}
               >
-                <Icon aria-hidden="true" className="h-6 w-6" strokeWidth={2.4} />
+                <Icon aria-hidden="true" className="h-5 w-5 sm:h-6 sm:w-6" strokeWidth={2.4} />
               </button>
             ))}
           </div>
         ) : null}
 
-        {/* Auto-play (YouTube's toggle): when a video ends, the next one starts after a short "Up next" countdown.
-            Top right, clear of the viewer's hide-details button on wide screens. Off until the person turns it on. */}
+        {/* Auto-play (YouTube's toggle): on, a video that ends opens the next one; off, it loops. Top right, clear of the
+            viewer's hide-details button on wide screens. Off until the person turns it on. */}
         {navigation ? (
           <div
             className={cn(
-              "absolute right-3 top-3 z-10 transition-opacity landscape-short:right-16 lg:right-16",
+              "absolute right-3 top-2.5 z-10 transition-opacity sm:top-3 landscape-short:right-16 lg:right-16",
               showControls
                 ? "opacity-100"
                 : "pointer-events-none opacity-0 group-hover:pointer-events-auto group-hover:opacity-100 group-focus-within:pointer-events-auto group-focus-within:opacity-100",
@@ -1000,22 +1016,40 @@ export function VideoPlayer({
                 aria-checked={autoplayNext}
                 aria-label="Auto-play next video"
                 onClick={() => setAutoplayNext(!autoplayNext)}
-                className="flex h-10 items-center rounded-full bg-black/55 px-2.5 backdrop-blur-sm transition-colors hover:bg-black/75 focus-visible:outline-white"
+                className="flex h-8 items-center rounded-full bg-black/55 px-2 backdrop-blur-sm transition-colors hover:bg-black/75 focus-visible:outline-white sm:h-10 sm:px-2.5"
               >
-                <span className={cn("relative h-5 w-9 rounded-full transition-colors", autoplayNext ? "bg-white" : "bg-white/35")}>
+                <span className={cn("relative h-4 w-7 rounded-full transition-colors sm:h-5 sm:w-9", autoplayNext ? "bg-white" : "bg-white/35")}>
                   <span
                     className={cn(
-                      "absolute left-0 top-0 flex h-5 w-5 items-center justify-center rounded-full text-white transition-transform",
-                      autoplayNext ? "translate-x-4 bg-neutral-900" : "translate-x-0 bg-neutral-700",
+                      "absolute left-0 top-0 flex h-4 w-4 items-center justify-center rounded-full text-white transition-transform sm:h-5 sm:w-5",
+                      autoplayNext ? "translate-x-3 bg-neutral-900 sm:translate-x-4" : "translate-x-0 bg-neutral-700",
                     )}
                   >
-                    {autoplayNext ? <Play aria-hidden="true" className="h-2.5 w-2.5" fill="currentColor" /> : <Pause aria-hidden="true" className="h-2.5 w-2.5" fill="currentColor" />}
+                    {autoplayNext ? <Play aria-hidden="true" className="h-2 w-2 sm:h-2.5 sm:w-2.5" fill="currentColor" /> : <Pause aria-hidden="true" className="h-2 w-2 sm:h-2.5 sm:w-2.5" fill="currentColor" />}
                   </span>
                 </span>
               </button>
               <ControlTooltip label={autoplayNext ? "Auto-play is on" : "Auto-play is off"} side="bottom" align="end" />
             </span>
           </div>
+        ) : null}
+
+        {/* A phone has no speaker in the control bar, and the controls of a card in the feed or on a profile are hidden while it
+            plays (a tap opens the clip). So a small speaker sits in the corner, always: one tap for sound on or off, for every
+            card and the viewer after it, like Instagram's. It is the same speaker as the bar's: the same mute, the same session. */}
+        {!viewer && onOpen ? (
+          <button
+            type="button"
+            aria-label={soundLabel}
+            aria-keyshortcuts="M"
+            onClick={toggleMute}
+            className={cn(
+              "absolute right-2 top-2 z-10 h-8 w-8 items-center justify-center rounded-full bg-black/55 text-white backdrop-blur-sm transition-colors hover:bg-black/75 focus-visible:outline-white",
+              phoneSpeaker,
+            )}
+          >
+            <VolumeIcon aria-hidden="true" className="h-4 w-4" />
+          </button>
         ) : null}
 
         {/* Thin progress line that stays visible while the controls are hidden. */}
@@ -1060,10 +1094,12 @@ export function VideoPlayer({
             className="range min-w-0 flex-1"
           />
 
-          {/* Volume: hover over the speaker to reveal the slider; tapping the speaker also opens it. Not on a phone (its own volume buttons). */}
+          {/* Volume: hover over the speaker to reveal the slider; tapping the speaker also opens it. Not on a phone (its own volume
+              buttons), except in the viewer while its sound is off: the volume buttons cannot unmute it. */}
           <div
+            ref={volumeRef}
             data-popover
-            className={cn("relative", phoneOnly)}
+            className={cn("relative", !(viewer && soundOff && playing) && phoneOnly)}
             onMouseEnter={() => {
               volumeHover.current = true;
               setMenu("volume");
