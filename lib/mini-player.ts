@@ -1,6 +1,7 @@
 "use client";
 
 import { useSyncExternalStore } from "react";
+import type { PlaylistEntry } from "@/lib/viewer-playlist";
 
 /**
  * The mini player: what is left of the clip viewer after the down arrow (or the phone's back button) is used. The video
@@ -23,6 +24,11 @@ export type MiniClip = {
   muted: boolean;
   volume: number;
   rate: number;
+  /**
+   * The clips that follow, for Auto-play. `null` when the clip has no Previous / Next (a private clip): it only ever loops.
+   * An empty list means there is nothing after it.
+   */
+  queue: PlaylistEntry[] | null;
 };
 
 /** One showing of the card; a new number makes the card start over with the new clip. */

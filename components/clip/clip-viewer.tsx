@@ -24,7 +24,7 @@ import { formatCount } from "@/lib/video";
 import type { ClipDetail, ClipMoment } from "@/types/clips";
 import { clipPath } from "@/lib/routes";
 import { LinkedText } from "@/components/ui/linked-text";
-import { enterViewer, expectViewer, step, usePlaylist } from "@/lib/viewer-playlist";
+import { enterViewer, expectViewer, step, upcoming, usePlaylist } from "@/lib/viewer-playlist";
 import { seedViewer, viewerIdFromPath } from "@/lib/viewer-seed";
 
 const roundButton =
@@ -112,19 +112,21 @@ export function ClipViewer({
    * Phones only: on a wider window the back button leaves the video as it always did, and Close stops it.
    * Before the video address is known there is nothing to carry on, so it simply closes.
    */
+  const hasNavigation = !photo && clip.visibility === "public";
   const minimize = useCallback(
     (navigate: boolean) => {
       if (leaving.current || !isMobileViewport()) return;
       const handOff = photo ? null : controller.current?.handOff();
       if (handOff) {
         leaving.current = true;
-        showMini({ id: clip.id, title: text.title || clip.title || "Video", ...handOff });
+        // The list of what comes next goes with it: the viewer's own list is gone once it closes, and Auto-play needs it.
+        showMini({ id: clip.id, title: text.title || clip.title || "Video", ...handOff, queue: hasNavigation ? upcoming(clip.id) : null });
         if (navigate) leave();
       } else if (navigate) {
         close();
       }
     },
-    [photo, clip.id, clip.title, text.title, leave, close],
+    [photo, hasNavigation, clip.id, clip.title, text.title, leave, close],
   );
 
   // The phone's back button (or the browser's) while a video is open: minimize instead of just stopping it. The video has to be
@@ -174,7 +176,6 @@ export function ClipViewer({
   }, [clip.id]);
 
   // Previous / Next video (public videos, the ones that have a "More clips" list). See lib/viewer-playlist.ts.
-  const hasNavigation = !photo && clip.visibility === "public";
   const { hasPrevious, hasNext } = usePlaylist(clip.id);
   useEffect(() => {
     if (!hasNavigation) return;

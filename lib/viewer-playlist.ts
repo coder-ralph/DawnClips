@@ -64,6 +64,19 @@ export function neighbours(state: PlaylistState, upNext: UpNext | null, currentI
   return { previous, next: fresh, nextIsForward: false };
 }
 
+/**
+ * The clips that follow `currentId`, in the order Next would take them: the ones already ahead in the session, then the
+ * "More clips" that have not been watched yet. The mini player takes this list with it when the viewer is minimized (the
+ * viewer's own list goes away with it) so a video that ends can move on, like the Next arrow does.
+ */
+export function upcomingClips(state: PlaylistState, upNext: UpNext | null, currentId: string, limit = 20): PlaylistEntry[] {
+  const here = state.trail[state.position]?.id === currentId;
+  const forward = here ? state.trail.slice(state.position + 1) : [];
+  const seen = new Set<string>([currentId, ...(here ? state.trail.map((entry) => entry.id) : [])]);
+  const fresh = upNext && upNext.forId === currentId ? upNext.items.filter((item) => !seen.has(item.id)) : [];
+  return [...forward, ...fresh].slice(0, limit);
+}
+
 /** The session after moving to `target`: back or forward through the trail, or on to a clip that is not in it yet. */
 export function moveTo(state: PlaylistState, target: PlaylistEntry): PlaylistState {
   const at = state.trail.findIndex((entry) => entry.id === target.id);
@@ -118,6 +131,14 @@ export function step(direction: "previous" | "next", currentId: string): Playlis
   if (!target) return null;
   commit({ ...store, state: moveTo(store.state, target) });
   return target;
+}
+
+/** What follows the clip on screen (see upcomingClips). */
+export const upcoming = (currentId: string) => upcomingClips(store.state, store.upNext, currentId);
+
+/** The mini player moved on to this clip by itself: the session follows, so opening it again carries on from here. */
+export function advanceTo(entry: PlaylistEntry) {
+  commit({ ...store, state: enter(expect(store.state, entry.id), entry) });
 }
 
 /** Previous and Next for the clip on screen; updates when the "More clips" list arrives or the session moves. */

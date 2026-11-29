@@ -29,6 +29,7 @@ const clip = {
   muted: false,
   volume: 0.8,
   rate: 1.25,
+  queue: null,
 };
 
 test("showing the mini player keeps where the video was and whether it was playing", () => {
@@ -155,11 +156,11 @@ test("the mini player is in the app shell, so it survives page changes, and has 
   const card = strip(read("components/video/mini-player.tsx"));
   assert.match(card, /playLabel\(playing\)/);
   assert.match(card, /aria-label="Close mini player"/);
-  assert.match(card, /aria-label=\{`Open \$\{mini\.title \|\| "video"\}`\}/);
+  assert.match(card, /aria-label=\{`Open \$\{clip\.title \|\| "video"\}`\}/);
   assert.match(card, /if \(mini\.playing\) void startPlaying\(video\)/, "only a video that was playing starts playing");
-  assert.match(card, /setMiniResume\(\{ id: mini\.id, at, playing: wasPlaying, muted: video\?\.muted/, "opening it again keeps the second, the state, the sound and the speed");
+  assert.match(card, /setMiniResume\(\{ id: clipRef\.current\.id, at, playing: wasPlaying, muted: video\?\.muted/, "opening it again keeps the second, the state, the sound and the speed");
   assert.match(card, /bottom-\[calc\(3\.5rem\+env\(safe-area-inset-bottom\)/, "above the bottom bar on a phone");
-  assert.doesNotMatch(card, /players\.add|from "@\/lib\/player-prefs"/, "a muted autoplay card in the feed must not pause it");
+  assert.doesNotMatch(card, /players\.add|getSessionSound|setSessionSound|useMutedPreference/, "a muted autoplay card in the feed must not pause it");
 });
 
 test("the loading viewer has the same two buttons, so nothing changes shape when the clip arrives", () => {
@@ -168,4 +169,32 @@ test("the loading viewer has the same two buttons, so nothing changes shape when
   assert.match(skeleton, /cn\(roundButton, "absolute left-3 top-3 z-10", !photo && "max-md:hidden"\)/);
   assert.match(skeleton, /<ChevronDown[^>]*className="h-7 w-7 /);
   assert.match(skeleton, /md:hidden/);
+});
+
+test("the viewer takes the list of what comes next with it when it is minimized (only a clip that has Previous / Next)", () => {
+  const viewer = strip(read("components/clip/clip-viewer.tsx"));
+  assert.match(viewer, /queue: hasNavigation \? upcoming\(clip\.id\) : null/);
+  assert.match(viewer, /const hasNavigation = !photo && clip\.visibility === "public";\s*const minimize = useCallback/, "defined before the callback that uses it");
+  assert.match(strip(read("lib/mini-player.ts")), /queue: PlaylistEntry\[\] \| null;/);
+});
+
+test("the mini player follows Auto-play: off it loops, on it moves to the next clip in the same card", () => {
+  const card = strip(read("components/video/mini-player.tsx"));
+  assert.match(card, /const loop = !\(autoplayNext && mini\.queue !== null\);/, "same rule as the viewer: loop unless Auto-play is on and there is a list");
+  assert.match(card, /<video[\s\S]*?\bloop=\{loop\}/);
+  assert.match(card, /if \(autoplayNext && queueRef\.current\?\.length\) void advance\(\);/, "nothing after the last clip");
+  // The same <video> element carries on (iPhone only allows sound on an element a tap started), with a new source.
+  assert.match(card, /src=\{clip\.url\}/);
+  assert.match(card, /setClip\(nextClip\)/);
+  assert.match(card, /advanceTo\(next\);/, "opening it again continues the viewer's session from this clip");
+  // Sound, volume and speed stay (a new source resets the speed); the Auto-play setting and reduced motion apply as in the viewer.
+  assert.match(card, /moving\.current = \{ play: allowed, rate: still\.playbackRate \}/);
+  assert.match(card, /prefers-reduced-motion: reduce/);
+  assert.match(card, /getItem\("dawnclips:autoplay"\) === "0"/);
+  assert.match(card, /fetch\(`\/api\/clips\/\$\{next\.id\}\/view`, \{ method: "POST" \}\)/, "a new clip counts as a view");
+  // Everything that names the clip follows the one on screen.
+  assert.match(card, /setMiniResume\(\{ id: clipRef\.current\.id,/);
+  assert.match(card, /router\.push\(clipPath\(\{ id: clipRef\.current\.id, kind: "video" \}\)\)/);
+  assert.match(card, /\/api\/clips\/\$\{clipRef\.current\.id\}\/watch/);
+  assert.doesNotMatch(card, /fetchPlayback\(mini\.id/);
 });
