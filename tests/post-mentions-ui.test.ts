@@ -52,12 +52,32 @@ test("the mention picker: typing @ opens the list, the button inserts @, arrows 
   assert.match(hook, /"aria-activedescendant"/);
   const list = strip(read("components/social/mention-suggestions.tsx"));
   assert.match(list, /"Following"/);
-  assert.match(list, /"Users"/);
+  assert.match(list, /"All users"/);
   assert.match(list, /role="listbox"/);
   assert.match(list, /role="option"/);
   assert.match(list, /You are not following anyone yet/);
   assert.match(list, /No one found\./);
   assert.match(list, /onMouseDown=\{\(event\) => event\.preventDefault\(\)\}/, "choosing a person keeps focus in the text box");
+});
+
+test("the suggestion list is a solid, layered surface with clear rows and states in both themes", () => {
+  const list = strip(read("components/social/mention-suggestions.tsx"));
+  assert.match(list, /z-50 [^"]*border-popover-line bg-popover shadow-popover/, "opaque popover surface above everything else");
+  assert.doesNotMatch(list, /bg-background-secondary/, "that name is not a Tailwind colour, so it painted nothing");
+  assert.match(list, /border-b border-popover-line[^"]*text-muted/, "muted heading with a divider underneath");
+  assert.match(list, /size=\{40\}/);
+  assert.match(list, /font-bold[\s\S]*?@\{person\.username\}/, "name above the handle");
+  assert.match(list, /hover:bg-popover-hover/);
+  assert.match(list, /bg-accent-soft shadow-\[inset_3px_0_0_var\(--accent\)\]/, "the keyboard row looks different from the hovered row");
+  const css = read("app/globals.css");
+  const dark = css.slice(css.indexOf(':root,\n[data-theme="dark"]'), css.indexOf('[data-theme="light"] {'));
+  const light = css.slice(css.indexOf('[data-theme="light"] {'), css.indexOf("@theme inline"));
+  assert.match(dark, /--popover: #18181b;/, "zinc-900");
+  assert.match(dark, /--popover-hover: rgb\(39 39 42 \/ 0\.8\);/, "zinc-800/80");
+  assert.match(light, /--popover: #ffffff;/);
+  assert.match(light, /--popover-hover: #f4f4f5;/, "zinc-100");
+  assert.match(css, /--color-popover: var\(--popover\);/);
+  assert.match(css, /--shadow-popover: var\(--popover-shadow\);/);
 });
 
 test("the comment box has an @ button between the photo and emoji buttons, and the same picker", () => {
