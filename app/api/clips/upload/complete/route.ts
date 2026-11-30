@@ -1,5 +1,6 @@
 import { auth } from "@clerk/nextjs/server";
 import { after } from "next/server";
+import { announcePostMentions } from "@/lib/mention-notify";
 import { ensureCurrentProfile } from "@/lib/profile";
 import { deleteObject, publicObjectUrl, readObjectPrefix, r2Configured, statObject } from "@/lib/r2";
 import { noteUploadPublished } from "@/lib/storage-guard";
@@ -85,5 +86,6 @@ export async function POST(request: Request) {
   if (published.error) return Response.json({ error: "Could not publish the clip." }, { status: 500 });
   // The storage just grew: look again (after the response is sent) so a limit or warning level is reported at once.
   after(noteUploadPublished);
+  after(() => announcePostMentions(published.data.id));
   return Response.json({ id: published.data.id, status: "published" });
 }

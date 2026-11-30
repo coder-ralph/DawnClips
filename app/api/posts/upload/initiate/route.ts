@@ -1,6 +1,5 @@
 import { randomUUID } from "node:crypto";
 import { auth } from "@clerk/nextjs/server";
-import { splitClipText } from "@/lib/clip-text";
 import { postMediaKey } from "@/lib/media";
 import { discardPhotoPost, sweepStalePhotoPosts } from "@/lib/media-cleanup";
 import { ensureCurrentProfile } from "@/lib/profile";
@@ -67,7 +66,7 @@ export async function POST(request: Request) {
 
   const input = parsed.data;
   const postId = randomUUID();
-  const { title, description } = splitClipText(input.caption);
+  const { title, description } = input;
   const total = input.files.reduce((sum, file) => sum + file.size, 0);
 
   const images = input.files.map((file, position) => {

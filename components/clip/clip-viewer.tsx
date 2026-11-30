@@ -343,7 +343,7 @@ export function ClipViewer({
               {clip.visibility === "unlisted" ? "Unlisted · only people with the link" : "Private · only you"}
             </p>
           ) : null}
-          {text.description ? <p className="mt-1.5 whitespace-pre-wrap break-words text-[15px] leading-6"><LinkedText text={text.description} /></p> : null}
+          {text.description ? <p className="mt-1.5 whitespace-pre-wrap break-words text-[15px] leading-6"><LinkedText text={text.description} mentions /></p> : null}
           <HeroChips tags={text.heroTags} />
 
           {photo ? null : <MomentsPanel clipId={clip.id} initial={moments} isOwn={clip.isOwn} controller={controller} />}

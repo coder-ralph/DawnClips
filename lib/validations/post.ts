@@ -1,5 +1,4 @@
 import { z } from "zod";
-import { CLIP_TEXT_MAX, clipTextLength } from "@/lib/clip-text";
 import {
   COMMENT_IMAGE_MAX_BYTES,
   PHOTO_MAX_BYTES,
@@ -8,7 +7,8 @@ import {
   dimensionsInRange,
   imageMimeTypes,
 } from "@/lib/media";
-import { clipVisibility, heroTags } from "@/lib/validations/clip";
+import { clipVisibility, heroTags, postDescriptionField } from "@/lib/validations/clip";
+import { POST_TITLE_MAX, clipTextLength } from "@/lib/clip-text";
 
 const mime = z.enum(imageMimeTypes, { message: "Only JPEG, PNG and WebP images are accepted." });
 const pixels = z.number().int().min(1).max(16_384);
@@ -25,11 +25,14 @@ const photoFile = z
 /** What the browser declares before it uploads. The server checks every value again against the bytes it receives. */
 export const postInitiateSchema = z
   .object({
-    caption: z
+    // A photo post's title and description are both optional.
+    title: z
       .string()
-      .max(5_000, `Keep the caption under ${CLIP_TEXT_MAX} characters.`)
-      .refine((text) => clipTextLength(text.trim()) <= CLIP_TEXT_MAX, `Keep the caption under ${CLIP_TEXT_MAX} characters.`)
+      .trim()
+      .max(POST_TITLE_MAX * 4, `Keep the title under ${POST_TITLE_MAX} characters.`)
+      .refine((text) => clipTextLength(text) <= POST_TITLE_MAX, `Keep the title under ${POST_TITLE_MAX} characters.`)
       .default(""),
+    description: postDescriptionField,
     heroTags: heroTags.default([]),
     visibility: clipVisibility.default("public"),
     files: z

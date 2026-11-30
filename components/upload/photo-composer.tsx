@@ -1,19 +1,22 @@
 "use client";
 
-import { ArrowLeft, ArrowRight, Globe, ImagePlus, Link2, Loader2, Lock, MoreHorizontal, TriangleAlert, X } from "lucide-react";
+import { Globe, ImagePlus, Link2, Loader2, Lock, MoreHorizontal, TriangleAlert } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useId, useRef, useState } from "react";
 import { ActionMenu } from "@/components/ui/action-menu";
 import { Avatar } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
-import { CharCounter } from "@/components/ui/char-counter";
 import { Dialog } from "@/components/ui/dialog";
 import { Modal } from "@/components/ui/modal";
 import { useToast } from "@/components/ui/toast";
 import { HeroCombobox } from "@/components/upload/hero-combobox";
-import { CLIP_TEXT_MAX, clipTextLength } from "@/lib/clip-text";
+import { PhotoGrid } from "@/components/upload/photo-grid";
+import { PhotoPreviewDialog } from "@/components/upload/photo-preview-dialog";
+import { PostTextFields } from "@/components/upload/post-text-fields";
+import { POST_DESCRIPTION_MAX, POST_TITLE_MAX, clipTextLength } from "@/lib/clip-text";
 import { photoPrepare, prepareImage } from "@/lib/image-prepare";
 import { PHOTO_POST_MAX_IMAGES, PHOTO_POST_MAX_TOTAL_BYTES } from "@/lib/media";
+import { moveIndex } from "@/lib/photo-order";
 import { CLIP_PUBLISHED_EVENT, OPEN_PHOTO_COMPOSER_EVENT } from "@/lib/ui-events";
 import { cn } from "@/lib/utils";
 import { clipPath } from "@/lib/routes";
@@ -45,7 +48,8 @@ let nextKey = 0;
 const CONCURRENCY = 3;
 
 /**
- * Composer for a photo post: pick up to 20 JPEG, PNG or WebP photos, reorder or remove them, add an optional caption.
+ * Composer for a photo post: pick up to 20 JPEG, PNG or WebP photos, drag them into order (the first is the cover; click a
+ * photo to make it the cover), remove them, add an optional title and description (which can @mention people).
  * Large photos are shrunk in the browser first (lib/image-prepare.ts). Posting asks the server to start the post, uploads
  * each photo straight to storage with a presigned URL, then asks the server to check and publish. If anything fails the
  * server deletes whatever was uploaded and nothing is posted.
@@ -69,7 +73,9 @@ export function PhotoComposer({
   const [confirmDiscard, setConfirmDiscard] = useState(false);
   const [phase, setPhase] = useState<Phase>("idle");
   const [items, setItems] = useState<Item[]>([]);
-  const [text, setText] = useState("");
+  const [title, setTitle] = useState("");
+  const [description, setDescription] = useState("");
+  const [previewKey, setPreviewKey] = useState<number | null>(null);
   const [visibility, setVisibility] = useState<Visibility>("public");
   const [heroes, setHeroes] = useState<string[]>([]);
   const [error, setError] = useState("");
@@ -79,10 +85,11 @@ export function PhotoComposer({
 
   const busy = phase === "uploading" || phase === "verifying";
   const working = busy || phase === "preparing";
-  const dirty = items.length > 0 || Boolean(text.trim()) || heroes.length > 0;
+  const dirty = items.length > 0 || Boolean(title.trim()) || Boolean(description.trim()) || heroes.length > 0;
   const totalBytes = items.reduce((sum, item) => sum + item.file.size, 0);
-  const textLength = clipTextLength(text);
-  const overLimit = textLength > CLIP_TEXT_MAX;
+  const titleLength = clipTextLength(title.trim());
+  const descriptionLength = clipTextLength(description.trim());
+  const overLimit = titleLength > POST_TITLE_MAX || descriptionLength > POST_DESCRIPTION_MAX;
   const canPost = items.length > 0 && !working && configured && !overLimit;
   const overall = totalBytes > 0 ? items.reduce((sum, item) => sum + item.file.size * (item.state === "done" ? 1 : item.progress), 0) / totalBytes : 0;
   const pct = Math.round(overall * 100);
@@ -113,7 +120,9 @@ export function PhotoComposer({
   function reset() {
     for (const item of itemsRef.current) URL.revokeObjectURL(item.preview);
     setItems([]);
-    setText("");
+    setTitle("");
+    setDescription("");
+    setPreviewKey(null);
     setVisibility("public");
     setHeroes([]);
     setError("");
@@ -180,15 +189,26 @@ export function PhotoComposer({
     });
   }
 
-  function move(key: number, direction: -1 | 1) {
+  function reorder(keys: number[]) {
+    setItems((current) => {
+      const byKey = new Map(current.map((item) => [item.key, item]));
+      const next = keys.map((key) => byKey.get(key)).filter((item): item is Item => Boolean(item));
+      return next.length === current.length ? next : current;
+    });
+  }
+
+  function makeCover(key: number) {
     setItems((current) => {
       const index = current.findIndex((item) => item.key === key);
-      const target = index + direction;
-      if (index < 0 || target < 0 || target >= current.length) return current;
-      const next = [...current];
-      [next[index], next[target]] = [next[target], next[index]];
-      return next;
+      return index > 0 ? moveIndex(current, index, 0) : current;
     });
+  }
+
+  function removeFromPreview(key: number) {
+    const index = items.findIndex((item) => item.key === key);
+    const neighbour = items[index + 1] ?? items[index - 1];
+    setPreviewKey(neighbour ? neighbour.key : null);
+    removeItem(key);
   }
 
   function patchItem(key: number, patch: Partial<Item>) {
@@ -231,8 +251,12 @@ export function PhotoComposer({
 
   async function post() {
     if (lock.current || items.length === 0) return;
-    if (clipTextLength(text.trim()) > CLIP_TEXT_MAX) {
-      setError(`Keep the caption under ${CLIP_TEXT_MAX} characters.`);
+    if (titleLength > POST_TITLE_MAX) {
+      setError(`Keep the title under ${POST_TITLE_MAX} characters.`);
+      return;
+    }
+    if (descriptionLength > POST_DESCRIPTION_MAX) {
+      setError(`Keep the description under ${POST_DESCRIPTION_MAX} characters.`);
       return;
     }
     lock.current = true;
@@ -247,7 +271,8 @@ export function PhotoComposer({
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          caption: text,
+          title: title.trim(),
+          description: description.trim(),
           heroTags: heroes,
           visibility,
           files: items.map((item) => ({ mimeType: item.mime, size: item.file.size, width: item.width, height: item.height })),
@@ -370,74 +395,29 @@ export function PhotoComposer({
                     <VisibilityIcon aria-hidden="true" className="h-3 w-3" /> {visibilityMeta[visibility].label}
                   </span>
                 </p>
-                <label htmlFor={`${titleId}-text`} className="sr-only">Caption (optional)</label>
-                <textarea
-                  id={`${titleId}-text`}
-                  value={text}
-                  onChange={(event) => setText(event.target.value)}
-                  rows={2}
-                  aria-invalid={overLimit}
-                  placeholder="Add a caption (optional)"
-                  className="mt-0.5 block min-h-14 w-full resize-none bg-transparent text-[15px] leading-6 outline-none [field-sizing:content] placeholder:text-muted"
-                  autoFocus
-                />
-                <CharCounter length={textLength} max={CLIP_TEXT_MAX} />
               </div>
+
+              <PostTextFields
+                idPrefix={`${titleId}-text`}
+                title={title}
+                onTitleChange={setTitle}
+                description={description}
+                onDescriptionChange={setDescription}
+                titleMax={POST_TITLE_MAX}
+                descriptionMax={POST_DESCRIPTION_MAX}
+                disabled={busy || !configured}
+                autoFocus
+              />
 
               {items.length > 0 ? (
                 <div>
-                  <ul className="grid grid-cols-3 gap-2 sm:grid-cols-4" aria-label="Selected photos">
-                    {items.map((item, index) => (
-                      <li key={item.key} className="relative aspect-square overflow-hidden rounded-lg bg-card" data-testid="photo-item">
-                        {/* eslint-disable-next-line @next/next/no-img-element */}
-                        <img src={item.preview} alt={`Photo ${index + 1}`} className="h-full w-full object-cover" />
-                        <span className="pointer-events-none absolute left-1.5 top-1.5 rounded-full bg-black/70 px-2 py-0.5 text-[11px] font-medium tabular-nums text-white">
-                          {index === 0 ? "Cover" : index + 1}
-                        </span>
-                        {item.state === "failed" ? (
-                          <span className="absolute inset-0 flex items-center justify-center bg-danger-soft/80 text-danger">
-                            <TriangleAlert aria-label="Upload failed" className="h-6 w-6" />
-                          </span>
-                        ) : null}
-                        {item.state === "uploading" || item.state === "done" ? (
-                          <span className="absolute inset-x-0 bottom-0 h-1 bg-black/40">
-                            <span className="block h-full bg-accent transition-[width]" style={{ width: `${Math.round((item.state === "done" ? 1 : item.progress) * 100)}%` }} />
-                          </span>
-                        ) : null}
-                        {!busy ? (
-                          <>
-                            <button
-                              type="button"
-                              onClick={() => removeItem(item.key)}
-                              aria-label={`Remove photo ${index + 1}`}
-                              className="absolute right-1 top-1 flex h-7 w-7 items-center justify-center rounded-full bg-black/70 text-white hover:bg-black"
-                            >
-                              <X aria-hidden="true" className="h-4 w-4" />
-                            </button>
-                            <span className="absolute inset-x-1 bottom-1.5 flex justify-between">
-                              <button
-                                type="button"
-                                onClick={() => move(item.key, -1)}
-                                disabled={index === 0}
-                                aria-label={`Move photo ${index + 1} earlier`}
-                                className="flex h-7 w-7 items-center justify-center rounded-full bg-black/70 text-white hover:bg-black disabled:invisible"
-                              >
-                                <ArrowLeft aria-hidden="true" className="h-4 w-4" />
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => move(item.key, 1)}
-                                disabled={index === items.length - 1}
-                                aria-label={`Move photo ${index + 1} later`}
-                                className="flex h-7 w-7 items-center justify-center rounded-full bg-black/70 text-white hover:bg-black disabled:invisible"
-                              >
-                                <ArrowRight aria-hidden="true" className="h-4 w-4" />
-                              </button>
-                            </span>
-                          </>
-                        ) : null}
-                      </li>
-                    ))}
+                  <PhotoGrid
+                    photos={items}
+                    disabled={busy || !configured}
+                    onReorder={reorder}
+                    onRemove={removeItem}
+                    onPreview={setPreviewKey}
+                  >
                     {items.length < PHOTO_POST_MAX_IMAGES ? (
                       <li>
                         <button
@@ -451,9 +431,9 @@ export function PhotoComposer({
                         </button>
                       </li>
                     ) : null}
-                  </ul>
+                  </PhotoGrid>
                   <p className="mt-2 text-xs text-muted" aria-live="polite">
-                    {items.length}/{PHOTO_POST_MAX_IMAGES} photos · {(totalBytes / 1_048_576).toFixed(1)} MB · The first photo is the cover. Each photo keeps its own shape.
+                    {items.length}/{PHOTO_POST_MAX_IMAGES} photos · {(totalBytes / 1_048_576).toFixed(1)} MB · {items.length > 1 ? "Drag and drop to reorder. Click a photo to make it the cover." : "This photo is the cover."} Each photo keeps its own shape.
                   </p>
                 </div>
               ) : (
@@ -532,7 +512,13 @@ export function PhotoComposer({
             </div>
           ) : null}
           <div className="flex items-center justify-between gap-3">
-            <p className="text-sm text-muted">{items.length === 0 ? "Add photos to post" : overLimit ? `Shorten the caption by ${textLength - CLIP_TEXT_MAX} characters` : visibilityMeta[visibility].menu}</p>
+            <p className="text-sm text-muted">{items.length === 0
+                ? "Add photos to post"
+                : titleLength > POST_TITLE_MAX
+                  ? `Shorten the title by ${titleLength - POST_TITLE_MAX} characters`
+                  : descriptionLength > POST_DESCRIPTION_MAX
+                    ? `Shorten the description by ${descriptionLength - POST_DESCRIPTION_MAX} characters`
+                    : visibilityMeta[visibility].menu}</p>
             <div className="flex items-center gap-2">
               {phase === "uploading" ? (
                 <Button variant="ghost" onClick={() => void stopUpload()}>Stop</Button>
@@ -545,11 +531,22 @@ export function PhotoComposer({
         </footer>
       </Modal>
 
+      {open && previewKey !== null ? (
+        <PhotoPreviewDialog
+          photos={items}
+          activeKey={previewKey}
+          onChange={setPreviewKey}
+          onClose={() => setPreviewKey(null)}
+          onSetCover={makeCover}
+          onRemove={removeFromPreview}
+        />
+      ) : null}
+
       <Dialog
         open={confirmDiscard}
         onClose={() => setConfirmDiscard(false)}
         title={busy ? "Stop uploading?" : "Discard post?"}
-        description={busy ? "Your upload will be cancelled and nothing will be posted." : "Your photos and caption will be lost."}
+        description={busy ? "Your upload will be cancelled and nothing will be posted." : "Your photos, title and description will be lost."}
         footer={
           <>
             <Button variant="secondary" onClick={() => setConfirmDiscard(false)}>Keep editing</Button>
