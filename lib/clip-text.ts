@@ -1,6 +1,9 @@
+/** The most a title could ever be stored with (the table's limit). New and edited titles are held to POST_TITLE_MAX. */
 export const TITLE_MAX = 120;
-/** The most a post's text (caption plus details, line breaks included) can be. Longer text that was saved earlier stays readable. */
-export const CLIP_TEXT_MAX = 500;
+/** A new post's title: up to 90 characters, counted on its own. A longer title saved earlier stays readable and editable. */
+export const POST_TITLE_MAX = 90;
+/** A new post's description: up to 500 characters, counted on its own. A longer one saved earlier stays readable. */
+export const POST_DESCRIPTION_MAX = 500;
 
 /**
  * Length of a post's text as it is limited: every character counts (spaces, punctuation, line breaks), an emoji counts
@@ -11,15 +14,9 @@ export function clipTextLength(text: string) {
   return Array.from(text.replace(/\r\n/g, "\n")).length;
 }
 
-/** The same length for a title and description stored apart (the first line, a line break, then the rest). */
-export function clipFieldsLength(title: string, description: string) {
-  return clipTextLength(description ? `${title}\n${description}` : title);
-}
-
 /**
- * The composer has a single text box, but clips store a title and a
- * description. The first line is the headline (up to 120 characters, cut at a
- * word boundary); anything after it becomes the description.
+ * Older posts were written in one box: the first line was the headline (up to 120 characters, cut at a word boundary)
+ * and anything after it the description. This splits such a text; the composers now have a Title and a Description field.
  */
 export function splitClipText(raw: string) {
   const text = raw.replace(/\r\n/g, "\n").trim();

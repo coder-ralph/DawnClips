@@ -2,6 +2,7 @@ import { auth } from "@clerk/nextjs/server";
 import { after } from "next/server";
 import { postMediaKeys } from "@/lib/media";
 import { discardPhotoPost } from "@/lib/media-cleanup";
+import { announcePostMentions } from "@/lib/mention-notify";
 import { verifyUploadedImage } from "@/lib/post-media";
 import { ensureCurrentProfile } from "@/lib/profile";
 import { r2Configured } from "@/lib/r2";
@@ -104,5 +105,6 @@ export async function POST(request: Request) {
   if (published.error) return Response.json({ error: "Could not publish the post." }, { status: 500 });
   // The storage just grew: look again (after the response is sent) so a limit or warning level is reported at once.
   after(noteUploadPublished);
+  after(() => announcePostMentions(published.data.id));
   return Response.json({ id: published.data.id, status: "published" });
 }

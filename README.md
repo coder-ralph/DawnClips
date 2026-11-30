@@ -51,7 +51,7 @@ Then, in the Clerk Dashboard:
 2. Open Authentication → Sign In / Providers → Add provider → Clerk, and paste the Clerk domain.
 3. Copy the project URL and the publishable/anon key into `.env.local`.
 4. Copy the service-role key into `SUPABASE_SERVICE_ROLE_KEY`. Never expose it to the browser.
-5. Run `schema.sql` in the SQL editor. If an older schema is already applied, run the `schema-phaseN.sql` files after the one you last applied, in order (the newest is `schema-phase19.sql`).
+5. Run `schema.sql` in the SQL editor. If an older schema is already applied, run the `schema-phaseN.sql` files after the one you last applied, in order (the newest is `schema-phase21.sql`).
 
 The SQL editor runs as the table owner and bypasses RLS. It does not prove the policies. Test as the Authenticated role.
 
@@ -110,6 +110,18 @@ Limits to know about:
 - A deletion by someone else disappears from an open page within a minute (the safety net), not instantly.
 - Timestamps update themselves: a comment reads "just now" for its first minute, then "1m ago", "2m ago".
 - Tested with mocks and a browser harness; a real Supabase Realtime connection with real Clerk tokens needs to be tried after deploying.
+
+### Post text, @mentions and photo order
+
+**New clip**, **New photo post** and **Edit** share one form: a **Title** (the headline, up to 90 characters, with its own counter, a clear divider underneath) and a **Description** (up to 500, with its own counter and an **@ Mention** button). The two limits used to share one 500-character budget; they are separate now. A post saved under the old limits keeps its longer title (up to 120) or description exactly as it is; an edit just cannot make a field longer or replace it with another over-long text.
+
+Typing `@` in a description or a comment (or pressing the **@** button) lists people: with nothing typed it is the people you follow; once you type, anyone whose username or name starts with it, people you follow first. Choosing one writes `@username` into the text. Mentions are stored as that plain text plus a `content_mentions` row per (post or comment, person), and pages link only `@usernames` that belong to a real, visible account. A username change makes older `@oldname` text stop linking (it stays readable).
+
+Each person mentioned gets one notification, "*Name* mentioned you in a post" or "*Name* mentioned you in a comment", no matter how many times they are named or how often the text is edited. Nothing is sent for mentioning yourself, deleted accounts, people who blocked you or restricted you, private posts, or more than 10 people in one text. The notification follows the same in-app and push settings as the others (there is no separate Mentions switch yet). Notifications for a post go out right after it is published, in the same way as the storage check.
+
+Photo posts: drag a photo to reorder (mouse, or touch and hold a moment, then drag; Shift plus an arrow key on the keyboard). Click a photo, or open its preview and press **Set as cover**, to make it the cover, which is the first photo and is marked with a ring and a "Cover" badge. No schema change is involved for the cover.
+
+1. Run `supabase/schema-phase21.sql` in the SQL editor **before** deploying this version (the new code calls its functions). It is additive and safe to run again: one table (`content_mentions`, server only), the two new notification types, the mention functions, and new versions of `add_comment`, `add_comment_with_media`, `edit_comment`, `edit_clip` and the notification list, count and push-claim functions.
 
 ### Settings
 

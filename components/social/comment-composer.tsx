@@ -1,7 +1,9 @@
 "use client";
 
-import { ArrowUp, ImagePlus, Loader2, Smile, TriangleAlert, X } from "lucide-react";
+import { ArrowUp, AtSign, ImagePlus, Loader2, Smile, TriangleAlert, X } from "lucide-react";
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { MentionSuggestions } from "@/components/social/mention-suggestions";
+import { useMentionPicker } from "@/components/social/use-mention-picker";
 import { Button } from "@/components/ui/button";
 import { emojiGroups } from "@/lib/emoji";
 import { insertAtCursor } from "@/lib/text-insert";
@@ -15,7 +17,8 @@ export type CommentAttachment = {
 };
 
 /**
- * Comment box with the send button, a photo button and an emoji picker inside it. One JPEG, PNG or WebP image can be
+ * Comment box with the send button, a photo button, an @ button and an emoji picker inside it. Typing "@", or pressing the
+ * @ button, lists people to mention (the same list as when writing a post); the choice is written into the text as "@username". One JPEG, PNG or WebP image can be
  * attached: it shows as a small preview with a remove button, and Send waits until it has finished uploading. The emoji are plain Unicode characters from the
  * device's own emoji font (no images, no package), inserted at the caret. Ctrl or Cmd + Enter sends.
  */
@@ -62,6 +65,7 @@ export function CommentComposer({
   const caret = useRef<number | null>(null);
   const [emojiOpen, setEmojiOpen] = useState(false);
   const panelId = useId();
+  const picker = useMentionPicker({ value, onChange, textareaRef: textarea, disabled: pending, maxLength });
   const hasImage = attachment?.state === "ready";
   const imageBlocks = attachment?.state === "uploading" || attachment?.state === "failed";
   const canSubmit = (value.trim().length > 0 || hasImage) && !imageBlocks && !pending;
@@ -161,14 +165,21 @@ export function CommentComposer({
         <p role="alert" className="mb-2 text-xs text-danger">{attachmentError}</p>
       ) : null}
       {/* One compact row: input, photo button, emoji button and send button. It grows upward only when the text wraps. */}
+      <div className="relative">
+      <MentionSuggestions picker={picker} placement="above" />
       <div className="flex items-end gap-0.5 rounded-[22px] border border-line-strong bg-background py-1 pl-4 pr-1 transition-colors focus-within:border-accent-text focus-within:outline-2 focus-within:outline-accent-text">
         <label htmlFor={id} className="sr-only">{label}</label>
         <textarea
           ref={textarea}
           id={id}
           value={value}
-          onChange={(event) => onChange(event.target.value)}
+          {...picker.textareaProps}
+          onChange={(event) => {
+            onChange(event.target.value);
+            picker.syncCaret(event.currentTarget);
+          }}
           onKeyDown={(event) => {
+            if (picker.onKeyDown(event)) return;
             if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) {
               event.preventDefault();
               submit();
@@ -209,6 +220,18 @@ export function CommentComposer({
           </>
         ) : null}
         <button
+          type="button"
+          aria-label="Mention someone"
+          title="Mention someone (@)"
+          disabled={pending}
+          // The text box keeps focus, so the caret is where the @ goes.
+          onMouseDown={(event) => event.preventDefault()}
+          onClick={picker.insertStarter}
+          className="mb-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-muted hover:bg-hover hover:text-foreground focus-visible:outline-2 focus-visible:outline-accent-text disabled:cursor-not-allowed disabled:opacity-40"
+        >
+          <AtSign aria-hidden="true" className="h-5 w-5" />
+        </button>
+        <button
           ref={emojiButton}
           type="button"
           aria-label="Insert emoji"
@@ -228,6 +251,7 @@ export function CommentComposer({
         >
           {pending ? <Loader2 aria-hidden="true" className="h-4 w-4 animate-spin" /> : <ArrowUp aria-hidden="true" className="h-4 w-4" />}
         </button>
+      </div>
       </div>
 
       {emojiOpen ? (

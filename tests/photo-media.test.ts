@@ -118,7 +118,7 @@ test("the browser check accepts JPEG, PNG and WebP by type and name, and refuses
 
 test("the post request schema: 1 to 20 images, valid types, sizes and pixel sizes", () => {
   const file = { mimeType: "image/jpeg", size: 2_000_000, width: 1080, height: 1350 };
-  const post = (files: unknown[], extra: Record<string, unknown> = {}) => postInitiateSchema.safeParse({ caption: "hello", files, ...extra });
+  const post = (files: unknown[], extra: Record<string, unknown> = {}) => postInitiateSchema.safeParse({ title: "hello", files, ...extra });
   assert.equal(post([file]).success, true);
   assert.equal(post(Array.from({ length: 20 }, () => file)).success, true);
   assert.equal(post(Array.from({ length: 21 }, () => file)).success, false, "21 photos");
@@ -131,11 +131,12 @@ test("the post request schema: 1 to 20 images, valid types, sizes and pixel size
   assert.equal(post([{ ...file, size: 0 }]).success, false);
   assert.equal(post([{ ...file, width: 0 }]).success, false);
   assert.equal(post([{ ...file, height: 16385 }]).success, false);
-  assert.equal(post([file], { caption: "x".repeat(1001) }).success, false);
+  assert.equal(post([file], { description: "x".repeat(2001) }).success, false);
   assert.equal(post([file], { visibility: "everyone" }).success, false);
   const parsed = postInitiateSchema.parse({ files: [file] });
   assert.equal(parsed.visibility, "public");
-  assert.equal(parsed.caption, "");
+  assert.equal(parsed.title, "");
+  assert.equal(parsed.description, "");
   // 20 x 100 MB is more than the 500 MB a single post may total.
   assert.equal(post(Array.from({ length: 20 }, () => ({ ...file, size: PHOTO_MAX_BYTES }))).success, false);
 });

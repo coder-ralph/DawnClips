@@ -6,12 +6,12 @@ import { useEffect, useId, useRef, useState } from "react";
 import { ActionMenu } from "@/components/ui/action-menu";
 import { Avatar } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
-import { CharCounter } from "@/components/ui/char-counter";
 import { Dialog } from "@/components/ui/dialog";
 import { Modal } from "@/components/ui/modal";
 import { useToast } from "@/components/ui/toast";
 import { HeroCombobox } from "@/components/upload/hero-combobox";
-import { CLIP_TEXT_MAX, clipTextLength, splitClipText } from "@/lib/clip-text";
+import { PostTextFields } from "@/components/upload/post-text-fields";
+import { POST_DESCRIPTION_MAX, POST_TITLE_MAX, clipTextLength } from "@/lib/clip-text";
 import { optimizeForStreaming } from "@/lib/mp4-faststart";
 import { CLIP_PUBLISHED_EVENT, OPEN_CLIP_COMPOSER_EVENT } from "@/lib/ui-events";
 import { cn } from "@/lib/utils";
@@ -66,9 +66,8 @@ async function capturePoster(source: File) {
 }
 
 /**
- * Threads-style composer for new clips. One text box (first line becomes the
- * title, the rest the description), an MP4 attachment, hero tags and a
- * visibility menu. Opened from the publish chooser ("Post a Clip"), which `openUploadModal()` shows.
+ * Threads-style composer for new clips: a Title (up to 90 characters) and a Description (up to 500, with @ mentions),
+ * an MP4 attachment, hero tags and a visibility menu. Opened from the publish chooser ("Post a Clip"), which `openUploadModal()` shows.
  */
 export function UploadModal({
   configured,
@@ -89,7 +88,8 @@ export function UploadModal({
   const [file, setFile] = useState<File | null>(null);
   const [preview, setPreview] = useState("");
   const [poster, setPoster] = useState<Blob | null>(null);
-  const [text, setText] = useState("");
+  const [title, setTitle] = useState("");
+  const [description, setDescription] = useState("");
   const [visibility, setVisibility] = useState<Visibility>("public");
   const [heroes, setHeroes] = useState<string[]>([]);
   const [progress, setProgress] = useState(0);
@@ -98,11 +98,12 @@ export function UploadModal({
   const [dragging, setDragging] = useState(false);
 
   const busy = phase === "uploading" || phase === "processing";
-  const { title } = splitClipText(text);
-  const dirty = Boolean(file || text.trim() || heroes.length);
-  const textLength = clipTextLength(text);
-  const overLimit = textLength > CLIP_TEXT_MAX;
-  const canPost = Boolean(file) && title.length > 0 && !overLimit && !busy;
+  const cleanTitle = title.trim();
+  const dirty = Boolean(file || cleanTitle || description.trim() || heroes.length);
+  const titleOver = clipTextLength(cleanTitle) - POST_TITLE_MAX;
+  const descriptionOver = clipTextLength(description.trim()) - POST_DESCRIPTION_MAX;
+  const overLimit = titleOver > 0 || descriptionOver > 0;
+  const canPost = Boolean(file) && cleanTitle.length > 0 && !overLimit && !busy;
 
   useEffect(() => {
     const onOpen = () => setOpen(true);
@@ -127,7 +128,8 @@ export function UploadModal({
     setFile(null);
     setPreview("");
     setPoster(null);
-    setText("");
+    setTitle("");
+    setDescription("");
     setVisibility("public");
     setHeroes([]);
     setProgress(0);
@@ -194,13 +196,16 @@ export function UploadModal({
 
   async function post() {
     if (!file || lock.current) return;
-    const split = splitClipText(text);
-    if (!split.title) {
-      setError("Write a caption for your clip.");
+    if (!cleanTitle) {
+      setError("Add a title for your clip.");
       return;
     }
-    if (clipTextLength(text.trim()) > CLIP_TEXT_MAX) {
-      setError(`Keep the post under ${CLIP_TEXT_MAX} characters.`);
+    if (titleOver > 0) {
+      setError(`Keep the title under ${POST_TITLE_MAX} characters.`);
+      return;
+    }
+    if (descriptionOver > 0) {
+      setError(`Keep the description under ${POST_DESCRIPTION_MAX} characters.`);
       return;
     }
     lock.current = true;
@@ -216,8 +221,8 @@ export function UploadModal({
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          title: split.title,
-          description: split.description,
+          title: cleanTitle,
+          description: description.trim(),
           heroTags: heroes,
           visibility,
           fileSize: upload.size,
@@ -329,18 +334,18 @@ export function UploadModal({
                     <VisibilityIcon aria-hidden="true" className="h-3 w-3" /> {visibilityMeta[visibility].label}
                   </span>
                 </p>
-                <label htmlFor={`${titleId}-text`} className="sr-only">Caption</label>
-                <textarea
-                  id={`${titleId}-text`}
-                  value={text}
-                  onChange={(event) => setText(event.target.value)}
-                  rows={2}
-                  aria-invalid={overLimit}
-                  placeholder="What's your highlight? The first line is the headline."
-                  className="mt-0.5 block min-h-14 w-full resize-none bg-transparent text-[15px] leading-6 outline-none [field-sizing:content] placeholder:text-muted"
-                  autoFocus
-                />
-                <CharCounter length={textLength} max={CLIP_TEXT_MAX} />
+                <div className="mt-2">
+                  <PostTextFields
+                    idPrefix={titleId}
+                    title={title}
+                    onTitleChange={setTitle}
+                    description={description}
+                    onDescriptionChange={setDescription}
+                    titleMax={POST_TITLE_MAX}
+                    descriptionMax={POST_DESCRIPTION_MAX}
+                    autoFocus
+                  />
+                </div>
               </div>
 
               {file && preview ? (
@@ -425,7 +430,15 @@ export function UploadModal({
           ) : null}
           <div className="flex items-center justify-between gap-3">
             <p className="text-sm text-muted">
-              {!file ? "Add a clip to post" : !title ? "Add a caption to post" : overLimit ? `Shorten the post by ${textLength - CLIP_TEXT_MAX} characters` : visibilityMeta[visibility].menu}
+              {!file
+                ? "Add a clip to post"
+                : !cleanTitle
+                  ? "Add a title to post"
+                  : titleOver > 0
+                    ? `Shorten the title by ${titleOver} characters`
+                    : descriptionOver > 0
+                      ? `Shorten the description by ${descriptionOver} characters`
+                      : visibilityMeta[visibility].menu}
             </p>
             <div className="flex items-center gap-2">
               {phase === "uploading" ? (
@@ -443,7 +456,7 @@ export function UploadModal({
         open={confirmDiscard}
         onClose={() => setConfirmDiscard(false)}
         title={busy ? "Stop uploading?" : "Discard clip?"}
-        description={busy ? "Your upload will be cancelled and nothing will be posted." : "Your video and caption will be lost."}
+        description={busy ? "Your upload will be cancelled and nothing will be posted." : "Your video, title and description will be lost."}
         footer={
           <>
             <Button variant="secondary" onClick={() => setConfirmDiscard(false)}>Keep editing</Button>

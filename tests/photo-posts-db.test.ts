@@ -22,6 +22,7 @@ const phase17Url = new URL("../supabase/schema-phase17.sql", import.meta.url);
 const phase18Url = new URL("../supabase/schema-phase18.sql", import.meta.url);
 const phase19Url = new URL("../supabase/schema-phase19.sql", import.meta.url);
 const phase20Url = new URL("../supabase/schema-phase20.sql", import.meta.url);
+const phase21Url = new URL("../supabase/schema-phase21.sql", import.meta.url);
 
 let dbPromise: Promise<Db | null> | null = null;
 function openDb(): Promise<Db | null> {
@@ -129,7 +130,7 @@ const feed = async (db: Db, who: User | null, name = "latest", limit = 8) =>
   rpc<{ clips: FeedClip[]; next_cursor: { created_at: string; id: string; score: number } | null }>(db, who, "list_feed($1, null, null, null, $2)", [name, limit]);
 const feedIds = async (db: Db, who: User | null) => (await feed(db, who)).clips.map((clip) => clip.id);
 
-test("phase 15 to 18 are part of schema.sql, phase 19 is the end of it, and all can be run again without changing data", async (t) => {
+test("phase 15 to 18 are part of schema.sql, phase 21 is the end of it, and all can be run again without changing data", async (t) => {
   const schema = readFileSync(schemaUrl, "utf8");
   const phase = readFileSync(phase15Url, "utf8");
   const phase16 = readFileSync(phase16Url, "utf8");
@@ -141,7 +142,7 @@ test("phase 15 to 18 are part of schema.sql, phase 19 is the end of it, and all 
   assert.ok(schema.includes(phase17.trimEnd()), "schema.sql must contain schema-phase17.sql as written");
   assert.ok(schema.includes(phase18.trimEnd()), "schema.sql must contain schema-phase18.sql as written");
   assert.ok(schema.includes(phase19.trimEnd()), "schema.sql must contain schema-phase19.sql as written");
-  assert.ok(schema.trimEnd().endsWith(readFileSync(phase20Url, "utf8").trimEnd()), "schema.sql must end with schema-phase20.sql");
+  assert.ok(schema.trimEnd().endsWith(readFileSync(phase21Url, "utf8").trimEnd()), "schema.sql must end with schema-phase21.sql");
   assert.ok(schema.indexOf(phase.trimEnd()) < schema.indexOf(phase16.trimEnd()), "phase 16 comes after phase 15");
   assert.ok(schema.indexOf(phase16.trimEnd()) < schema.lastIndexOf(phase17.trimEnd()), "phase 17 comes after phase 16");
   assert.ok(schema.lastIndexOf(phase17.trimEnd()) < schema.lastIndexOf(phase18.trimEnd()), "phase 18 comes after phase 17");
@@ -154,6 +155,11 @@ test("phase 15 to 18 are part of schema.sql, phase 19 is the end of it, and all 
     await db.exec(phase17);
     await db.exec(phase18);
     await db.exec(phase19);
+    // The database is shared by the tests below, so the later phases are run again after the earlier ones, in order
+    // (phase 21 running twice in a row is part of what this checks).
+    await db.exec(readFileSync(phase20Url, "utf8"));
+    await db.exec(readFileSync(phase21Url, "utf8"));
+    await db.exec(readFileSync(phase21Url, "utf8"));
     const { rows } = await db.query("select count(*)::int as n from public.post_media where post_id = $1", [post]);
     assert.equal(rows[0].n, 2);
   });
@@ -592,7 +598,7 @@ test("phase 17: the owner can edit an old photo post's caption; images, order an
   });
 });
 
-test("phase 17: only the owner edits, a video keeps its 15-minute window and needs a first line, 500 characters at most", async (t) => {
+test("phase 17: only the owner edits, a video keeps its 15-minute window and needs a title, 90 and 500 characters at most", async (t) => {
   await withDb(t, async (db) => {
     const owner = await newUser(db, "Owner");
     const other = await newUser(db, "Other");
@@ -607,12 +613,10 @@ test("phase 17: only the owner edits, a video keeps its 15-minute window and nee
     await longAgo(db, video);
     await assert.rejects(editClip(db, owner, video, "Too late"), /edit window closed/);
 
-    // 500 in total: first line + one line break + details. Counted in characters, not bytes.
-    const okText = "é".repeat(498);
-    await editClip(db, owner, photo, "t", okText);
-    await assert.rejects(editClip(db, owner, photo, "t", "é".repeat(499)), /invalid clip/);
-    await editClip(db, owner, photo, "😀".repeat(120), "x".repeat(379));
-    await assert.rejects(editClip(db, owner, photo, "😀".repeat(120), "x".repeat(380)), /invalid clip/);
+    // Title up to 90 and description up to 500, each on its own, counted in characters, not bytes.
+    await editClip(db, owner, photo, "😀".repeat(90), "é".repeat(500));
+    await assert.rejects(editClip(db, owner, photo, "t", "é".repeat(501)), /invalid clip/);
+    await assert.rejects(editClip(db, owner, photo, "😀".repeat(91), "x"), /invalid clip/);
     await assert.rejects(editClip(db, owner, photo, "t".repeat(121)), /invalid clip/);
   });
 });

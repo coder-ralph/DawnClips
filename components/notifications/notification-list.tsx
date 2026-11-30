@@ -1,6 +1,6 @@
 "use client";
 
-import { Bell, Heart, MessageCircle, Reply, UserPlus, type LucideIcon } from "lucide-react";
+import { AtSign, Bell, Heart, MessageCircle, Reply, UserPlus, type LucideIcon } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { Avatar } from "@/components/ui/avatar";
@@ -17,12 +17,12 @@ import { cn } from "@/lib/utils";
 
 type Notice = {
   id: string;
-  type: "like" | "comment" | "reply" | "follow" | "comment_like";
+  type: "like" | "comment" | "reply" | "follow" | "comment_like" | "mention_post" | "mention_comment";
   /** The clip or photo post for every type except follow; for follow, the follower. */
   reference_id: string | null;
-  /** For comment_like: the comment that was liked. */
+  /** For comment_like and mention_comment: the comment that was liked or that mentions you. */
   comment_id?: string | null;
-  /** For like, comment, reply and comment_like: whether the clip is a video or a photo post. */
+  /** For every type except follow: whether the clip is a video or a photo post. */
   clip_kind?: "video" | "photo" | null;
   is_read: boolean;
   created_at: string;
@@ -46,6 +46,8 @@ const labels: Record<Notice["type"], string> = {
   reply: "replied to your comment",
   follow: "started following you",
   comment_like: "liked your comment",
+  mention_post: "mentioned you in a post",
+  mention_comment: "mentioned you in a comment",
 };
 
 const icons: Record<Notice["type"], { icon: LucideIcon; className: string }> = {
@@ -54,13 +56,16 @@ const icons: Record<Notice["type"], { icon: LucideIcon; className: string }> = {
   comment: { icon: MessageCircle, className: "bg-accent text-accent-fg" },
   reply: { icon: Reply, className: "bg-accent text-accent-fg" },
   follow: { icon: UserPlus, className: "bg-foreground text-background" },
+  mention_post: { icon: AtSign, className: "bg-accent text-accent-fg" },
+  mention_comment: { icon: AtSign, className: "bg-accent text-accent-fg" },
 };
 
 function noticeHref(item: Notice) {
   if (item.type === "follow") return item.username ? `/profile/${item.username}` : "/notifications";
   if (!item.reference_id) return "/notifications";
   const target = { id: item.reference_id, kind: item.clip_kind };
-  return item.type === "like" ? clipPath(target) : clipPath(target, "#comments");
+  // A like and a mention in a post open the post; the others (and a mention in a comment) open its comments.
+  return item.type === "like" || item.type === "mention_post" ? clipPath(target) : clipPath(target, "#comments");
 }
 
 export function NotificationList({ initial }: { initial: Notice[] }) {
@@ -144,7 +149,7 @@ export function NotificationList({ initial }: { initial: Notice[] }) {
         }
       />
       {items.length === 0 ? (
-        <EmptyState icon={Bell} title="No notifications yet" body="Likes, comments and new followers will show up here." />
+        <EmptyState icon={Bell} title="No notifications yet" body="Likes, comments, mentions and new followers will show up here." />
       ) : (
         <ul className="border-t">
           {items.map((item) => {

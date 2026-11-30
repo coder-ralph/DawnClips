@@ -7,7 +7,7 @@ import { clipPath } from "@/lib/routes";
  */
 export type PushNotice = {
   id: string;
-  type: "like" | "comment" | "reply" | "follow" | "comment_like";
+  type: "like" | "comment" | "reply" | "follow" | "comment_like" | "mention_post" | "mention_comment";
   actor_name?: string | null;
   actor_username?: string | null;
   clip_id?: string | null;
@@ -57,6 +57,14 @@ export function pushPayload(notice: PushNotice): PushPayload | null {
       break;
     case "comment_like":
       body = `${name} liked your comment`;
+      url = clip ? clipPath(clip, "#comments") : "/notifications";
+      break;
+    case "mention_post":
+      body = `${name} mentioned you in a post`;
+      url = clip ? clipPath(clip) : "/notifications";
+      break;
+    case "mention_comment":
+      body = `${name} mentioned you in a comment`;
       url = clip ? clipPath(clip, "#comments") : "/notifications";
       break;
     default:

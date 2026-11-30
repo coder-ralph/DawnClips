@@ -663,7 +663,7 @@ export function CommentSection({
                         <ProfileHoverLink username={mention.username} href={`/profile/${mention.username}`} className="font-semibold text-accent-text hover:underline">@{mention.username}</ProfileHoverLink>{" "}
                       </>
                     ) : null}
-                    {comment.content ? <LinkedText text={comment.content} /> : null}
+                    {comment.content ? <LinkedText text={comment.content} mentions /> : null}
                   </p>
                 ) : null}
                 {comment.media ? (

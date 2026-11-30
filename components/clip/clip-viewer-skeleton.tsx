@@ -123,7 +123,7 @@ export function ClipViewerSkeleton() {
             <Skeleton className="mt-3 h-6 w-2/3" />
           )}
           {seed?.complete ? (
-            seed.description ? <p className="mt-1.5 whitespace-pre-wrap break-words text-[15px] leading-6"><LinkedText text={seed.description} /></p> : null
+            seed.description ? <p className="mt-1.5 whitespace-pre-wrap break-words text-[15px] leading-6"><LinkedText text={seed.description} mentions /></p> : null
           ) : (
             <Skeleton className="mt-2 h-16 w-full" />
           )}

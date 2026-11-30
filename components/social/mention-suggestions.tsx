@@ -1,0 +1,69 @@
+"use client";
+
+import { Avatar } from "@/components/ui/avatar";
+import type { MentionPicker } from "@/components/social/use-mention-picker";
+import { followersLabel } from "@/lib/profile-preview";
+import { cn } from "@/lib/utils";
+
+/**
+ * The list of people under (or, for a box at the bottom of the screen, above) a text box while an "@name" is being typed.
+ * Put it inside a `relative` wrapper around the text box. The picker keeps the text box focused, so a tap on a person
+ * must not take focus away (onMouseDown is prevented), and the rows are real buttons for screen readers through the
+ * listbox wiring on the text box.
+ */
+export function MentionSuggestions({ picker, placement = "below", className }: { picker: MentionPicker; placement?: "above" | "below"; className?: string }) {
+  if (!picker.open) return null;
+  const empty = picker.people.length === 0;
+  if (empty && picker.loading) return null;
+  const heading = picker.scope === "following" ? "Following" : "Users";
+  return (
+    <div
+      className={cn(
+        "absolute inset-x-0 z-30 overflow-hidden rounded-xl border bg-background-secondary shadow-xl shadow-black/30",
+        placement === "above" ? "bottom-full mb-2" : "top-full mt-2",
+        className,
+      )}
+    >
+      {empty ? (
+        <p role="status" className="px-4 py-3 text-sm text-muted">
+          {picker.failed
+            ? "Could not load people. Keep typing a username."
+            : picker.scope === "following"
+              ? "You are not following anyone yet. Type a username to search."
+              : "No one found."}
+        </p>
+      ) : (
+        <>
+          <p className="px-4 pb-1 pt-3 text-sm font-medium text-muted">{heading}</p>
+          <ul id={picker.listboxId} role="listbox" aria-label="People you can mention" className="max-h-64 overflow-y-auto overscroll-contain pb-1">
+            {picker.people.map((person, index) => {
+              const followers = followersLabel(person.followers);
+              return (
+                <li
+                  key={person.id}
+                  id={picker.optionId(index)}
+                  role="option"
+                  aria-selected={index === picker.activeIndex}
+                  // Keep focus in the text box so the tap is not lost to a blur.
+                  onMouseDown={(event) => event.preventDefault()}
+                  onClick={() => picker.choose(person)}
+                  onMouseMove={() => picker.setActive(index)}
+                  className={cn("flex cursor-pointer items-center gap-3 px-4 py-2", index === picker.activeIndex ? "bg-hover" : "")}
+                >
+                  <Avatar src={person.avatarUrl} name={person.displayName} size={36} />
+                  <span className="min-w-0">
+                    <span className="block truncate text-[15px] font-semibold leading-5">{person.displayName}</span>
+                    <span className="block truncate text-sm leading-5 text-muted">
+                      @{person.username}
+                      {followers ? ` · ${followers}` : ""}
+                    </span>
+                  </span>
+                </li>
+              );
+            })}
+          </ul>
+        </>
+      )}
+    </div>
+  );
+}

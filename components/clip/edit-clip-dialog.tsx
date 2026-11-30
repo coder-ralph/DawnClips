@@ -2,13 +2,13 @@
 
 import { useId, useState } from "react";
 import { Button } from "@/components/ui/button";
-import { CharCounter } from "@/components/ui/char-counter";
 import { Dialog } from "@/components/ui/dialog";
 import { Modal } from "@/components/ui/modal";
 import { useToast } from "@/components/ui/toast";
 import { HeroCombobox } from "@/components/upload/hero-combobox";
+import { PostTextFields } from "@/components/upload/post-text-fields";
 import { apiErrorMessage } from "@/lib/api-client";
-import { CLIP_TEXT_MAX, clipTextLength, editWindowMs, formatCountdown, joinClipText, splitClipText } from "@/lib/clip-text";
+import { POST_DESCRIPTION_MAX, POST_TITLE_MAX, clipTextLength, editWindowMs, formatCountdown } from "@/lib/clip-text";
 import { useNow } from "@/lib/use-now";
 
 export type ClipPatch = { title: string; description: string; heroTags: string[]; editedAt: string };
@@ -41,8 +41,8 @@ export function EditClipDialog({
 }) {
   const toast = useToast();
   const labelId = useId();
-  const initialText = joinClipText(title, description);
-  const [text, setText] = useState(initialText);
+  const [titleText, setTitleText] = useState(title);
+  const [descriptionText, setDescriptionText] = useState(description);
   const [tags, setTags] = useState(heroTags);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
@@ -50,20 +50,25 @@ export function EditClipDialog({
   const now = useNow(editableUntil, open);
   const left = now === null ? null : editWindowMs(editableUntil, now);
   const expired = !photo && left === 0;
-  const split = splitClipText(text);
-  const textLength = clipTextLength(text);
-  const overLimit = textLength > CLIP_TEXT_MAX;
-  // A caption saved under the earlier, longer limit stays readable; saving it again means shortening it.
-  const wasLonger = clipTextLength(initialText) > CLIP_TEXT_MAX;
-  const needsTitle = !photo && !split.title;
-  const dirty = text.trim() !== initialText.trim() || tags.join() !== heroTags.join();
+  const cleanTitle = titleText.trim();
+  const cleanDescription = descriptionText.trim();
+  // A field saved under the earlier, longer limits (a title up to 120, a longer description) may stay exactly as it is;
+  // it only has to fit the limit once it is changed. The database applies the same rule to the saved post.
+  const titleKept = cleanTitle === title.trim();
+  const descriptionKept = cleanDescription === description.trim();
+  const titleMax = titleKept ? Math.max(POST_TITLE_MAX, clipTextLength(cleanTitle)) : POST_TITLE_MAX;
+  const descriptionMax = descriptionKept ? Math.max(POST_DESCRIPTION_MAX, clipTextLength(cleanDescription)) : POST_DESCRIPTION_MAX;
+  const overLimit = clipTextLength(cleanTitle) > titleMax || clipTextLength(cleanDescription) > descriptionMax;
+  const needsTitle = !photo && !cleanTitle;
+  const dirty = !titleKept || !descriptionKept || tags.join() !== heroTags.join();
 
   // Start from the latest saved text each time the dialog opens (state reset during render, not in an effect).
   const [wasOpen, setWasOpen] = useState(open);
   if (open !== wasOpen) {
     setWasOpen(open);
     if (open) {
-      setText(initialText);
+      setTitleText(title);
+      setDescriptionText(description);
       setTags(heroTags);
       setError("");
     }
@@ -76,11 +81,15 @@ export function EditClipDialog({
 
   async function save() {
     if (needsTitle) {
-      setError("A clip needs a headline.");
+      setError("A clip needs a title.");
       return;
     }
-    if (clipTextLength(text.trim()) > CLIP_TEXT_MAX) {
-      setError(`Keep the post under ${CLIP_TEXT_MAX} characters.`);
+    if (clipTextLength(cleanTitle) > titleMax) {
+      setError(`Keep the title under ${POST_TITLE_MAX} characters.`);
+      return;
+    }
+    if (clipTextLength(cleanDescription) > descriptionMax) {
+      setError(`Keep the description under ${POST_DESCRIPTION_MAX} characters.`);
       return;
     }
     setPending(true);
@@ -89,7 +98,7 @@ export function EditClipDialog({
       const response = await fetch(`/api/clips/${clipId}`, {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ title: split.title, description: split.description, heroTags: tags }),
+        body: JSON.stringify({ title: cleanTitle, description: cleanDescription, heroTags: tags }),
       });
       if (!response.ok) {
         setError(await apiErrorMessage(response, "Could not save your changes."));
@@ -98,8 +107,8 @@ export function EditClipDialog({
       const body = (await response.json()) as { edited_at?: string | null };
       toast(photo ? "Post updated" : "Clip updated");
       onEdited({
-        title: split.title,
-        description: split.description,
+        title: cleanTitle,
+        description: cleanDescription,
         heroTags: tags,
         editedAt: body.edited_at ?? new Date().toISOString(),
       });
@@ -124,29 +133,26 @@ export function EditClipDialog({
         <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-4 py-4">
           <p className={expired ? "text-sm text-danger" : "text-sm text-muted"} role={expired ? "alert" : undefined}>
             {photo
-              ? "You can edit the caption at any time. The photos and their order cannot be changed."
+              ? "You can edit the title and description at any time. The photos and their order cannot be changed here."
               : expired
                 ? "The 15-minute edit window has closed."
                 : left === null
                   ? "You can edit for 15 minutes after posting."
                   : `You can edit for 15 minutes after posting. Time left: ${formatCountdown(left)}.`}
           </p>
-          <div>
-            <label htmlFor={`${labelId}-text`} className="sr-only">Caption</label>
-            <textarea
-              id={`${labelId}-text`}
-              value={text}
-              onChange={(event) => setText(event.target.value)}
-              rows={3}
-              disabled={expired}
-              aria-invalid={overLimit}
-              className="block min-h-20 w-full resize-none bg-transparent text-[15px] leading-6 outline-none [field-sizing:content] placeholder:text-muted"
-              placeholder={photo ? "Add a caption (optional)" : "First line is the headline"}
-              autoFocus
-            />
-            <CharCounter length={textLength} max={CLIP_TEXT_MAX} />
-            {wasLonger ? <p className="mt-1 text-xs text-muted">This caption is longer than the {CLIP_TEXT_MAX}-character limit. It stays as it is until you shorten it and save.</p> : null}
-          </div>
+          <PostTextFields
+            idPrefix={labelId}
+            title={titleText}
+            onTitleChange={setTitleText}
+            description={descriptionText}
+            onDescriptionChange={setDescriptionText}
+            titleMax={titleMax}
+            descriptionMax={descriptionMax}
+            titlePlaceholder={photo ? "Add a title (optional)" : "What's your highlight?"}
+            descriptionPlaceholder={photo ? "Add a description (optional). Type @ to mention someone." : undefined}
+            disabled={expired}
+            autoFocus
+          />
           <HeroCombobox selected={tags} onChange={setTags} disabled={expired} />
           {error ? <p role="alert" className="rounded-xl bg-danger-soft px-3.5 py-3 text-sm text-danger">{error}</p> : null}
         </div>

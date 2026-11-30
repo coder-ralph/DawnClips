@@ -188,7 +188,7 @@ export function ClipCard({
             {hasLinks(text.title) ? <LinkedText text={text.title} /> : <SeededLink href={clipPath(clip)} seed={clip}>{text.title || "Photo post"}</SeededLink>}
           </h2>
           {/* The whole text is shown, never cut off: line breaks are kept and long words or addresses wrap. */}
-          {text.description ? <p className="whitespace-pre-wrap break-words text-sm leading-6 text-muted"><LinkedText text={text.description} /></p> : null}
+          {text.description ? <p className="whitespace-pre-wrap break-words text-sm leading-6 text-muted"><LinkedText text={text.description} mentions /></p> : null}
           <HeroChips tags={text.heroTags} />
           {photo ? null : <MomentChips moments={clip.moments} controller={controller} onJump={() => onVisible(clip.id)} />}
         </div>

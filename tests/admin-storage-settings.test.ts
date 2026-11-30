@@ -425,7 +425,7 @@ describe("wiring", () => {
     for (const path of ["app/api/clips/upload/complete/route.ts", "app/api/posts/upload/complete/route.ts"]) {
       const source = read(path);
       assert.match(source, /import \{ after \} from "next\/server"/);
-      assert.match(source, /after\(noteUploadPublished\);\n\s+return Response\.json\(\{ id: published\.data\.id, status: "published" \}\)/);
+      assert.match(source, /after\(noteUploadPublished\);\n\s+after\(\(\) => announcePostMentions\(published\.data\.id\)\);\n\s+return Response\.json\(\{ id: published\.data\.id, status: "published" \}\)/);
     }
   });
 

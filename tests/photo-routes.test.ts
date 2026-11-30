@@ -166,9 +166,10 @@ test("the photo composer: up to 20 JPEG/PNG/WebP, previews, reorder, remove, pro
   assert.match(source, /prepareImage\(file, photoPrepare\)/);
   assert.match(source, /URL\.createObjectURL/);
   assert.match(source, /URL\.revokeObjectURL/);
-  assert.match(source, /Move photo \$\{index \+ 1\} earlier/);
-  assert.match(source, /Move photo \$\{index \+ 1\} later/);
-  assert.match(source, /Remove photo \$\{index \+ 1\}/);
+  // Reordering and the cover live in the drag-and-drop grid (tests/post-mentions-ui.test.ts); the composer wires it.
+  assert.match(source, /<PhotoGrid/);
+  assert.match(source, /onReorder=\{reorder\}/);
+  assert.match(read("components/upload/photo-grid.tsx"), /Remove photo \$\{index \+ 1\}/);
   assert.match(source, /role="progressbar"/);
   assert.match(source, /new XMLHttpRequest\(\)/);
   assert.match(source, /request\.upload\.onprogress/);
@@ -178,8 +179,9 @@ test("the photo composer: up to 20 JPEG/PNG/WebP, previews, reorder, remove, pro
   assert.match(source, /Nothing was posted/);
   assert.match(source, /"Retry"/);
   assert.match(source, /beforeunload/);
-  // The caption is optional and the visibility options are the existing ones.
-  assert.match(source, /Add a caption \(optional\)/);
+  // The title and description are optional and the visibility options are the existing ones.
+  assert.match(source, /<PostTextFields/);
+  assert.doesNotMatch(source, /Title is required/, "a photo post needs no title");
   assert.match(source, /public: \{[^}]*\},\s*unlisted: \{[^}]*\},\s*private: \{/);
 });
 
