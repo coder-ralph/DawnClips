@@ -103,10 +103,11 @@ const count = async (db: Db, to: User, type: string) =>
   Number((await db.query("select count(*)::int as n from public.notifications where recipient_id = $1 and type = $2", [to.id, type])).rows[0].n);
 const handles = async (db: Db, text: string) => (await db.query("select public.extract_mention_handles($1) as r", [text])).rows[0].r as string[];
 
-test("phase 21 is part of schema.sql and is its last phase", () => {
+test("phase 21 is part of schema.sql, before phase 22", () => {
   const schema = readFileSync(schemaUrl, "utf8");
   const phase = readFileSync(phase21Url, "utf8");
-  assert.ok(schema.trimEnd().endsWith(phase.trimEnd()), "schema.sql must end with schema-phase21.sql as written");
+  assert.ok(schema.includes(phase.trimEnd()), "schema.sql must contain schema-phase21.sql as written");
+  assert.ok(schema.lastIndexOf(phase.trimEnd()) < schema.lastIndexOf("DawnClips Phase 22"), "phase 22 comes after phase 21");
 });
 
 test("mentions are found in text: distinct, lower case, in order; addresses and @@ are not mentions", async (t) => {

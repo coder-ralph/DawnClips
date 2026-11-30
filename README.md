@@ -51,7 +51,7 @@ Then, in the Clerk Dashboard:
 2. Open Authentication → Sign In / Providers → Add provider → Clerk, and paste the Clerk domain.
 3. Copy the project URL and the publishable/anon key into `.env.local`.
 4. Copy the service-role key into `SUPABASE_SERVICE_ROLE_KEY`. Never expose it to the browser.
-5. Run `schema.sql` in the SQL editor. If an older schema is already applied, run the `schema-phaseN.sql` files after the one you last applied, in order (the newest is `schema-phase21.sql`).
+5. Run `schema.sql` in the SQL editor. If an older schema is already applied, run the `schema-phaseN.sql` files after the one you last applied, in order (the newest is `schema-phase22.sql`).
 
 The SQL editor runs as the table owner and bypasses RLS. It does not prove the policies. Test as the Authenticated role.
 
@@ -122,6 +122,14 @@ Each person mentioned gets one notification, "*Name* mentioned you in a post" or
 Photo posts: drag a photo to reorder (mouse, or touch and hold a moment, then drag; Shift plus an arrow key on the keyboard). Click a photo, or open its preview and press **Set as cover**, to make it the cover, which is the first photo and is marked with a ring and a "Cover" badge. No schema change is involved for the cover.
 
 1. Run `supabase/schema-phase21.sql` in the SQL editor **before** deploying this version (the new code calls its functions). It is additive and safe to run again: one table (`content_mentions`, server only), the two new notification types, the mention functions, and new versions of `add_comment`, `add_comment_with_media`, `edit_comment`, `edit_clip` and the notification list, count and push-claim functions.
+
+### Tags keep the capitalization you type
+
+A tag is saved and shown exactly as typed: `MLBBMemories`, `MANIAC`, `fanart` and `LateNightGrind` stay as they are, and `DawnClipsUpdate` is not split into "Dawnclips Update". Tags can be one word or several words (letters, numbers, spaces and hyphens, 1 to 40 characters, up to 5 per post). Nothing is added, removed or re-cased on the way in.
+
+Only capitalization is ignored when tags are compared, so `FanArt` and `fanart` are one tag: a post cannot carry both, related clips, tag counts, trending tags and the Explore filter treat them as one, and the tag lists show the spelling used most often. `Dawn Clips`, `Dawn-Clips` and `DawnClips` are different tags. Characters outside the allowed set (punctuation, `#`, `_`, emoji, accents) become a word break. Hero tags are still stored by hero id and shown by the hero's name, so typing a hero's name picks the hero.
+
+1. Run `supabase/schema-phase22.sql` in the SQL editor **before** deploying this version (the new code relies on its `hero_tag_keys` column and functions). It is additive and safe to run again: a lowercase match column and index for tags, and new versions of `related_clips`, `trending_sidebar`, `explore_search`, `search_explore` and `edit_clip`. The first run also rewrites tags saved by the old code once (their original capitalization was never stored, so `dawnclips-update` becomes `Dawnclips Update`); retype the tag in **Edit** to get the exact spelling you want. Later runs never touch tags again.
 
 ### Settings
 

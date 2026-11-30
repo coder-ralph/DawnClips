@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { POST_DESCRIPTION_MAX, POST_TITLE_MAX, clipTextLength } from "@/lib/clip-text";
-import { isValidTag } from "@/lib/heroes";
+import { isValidTag, tagKey } from "@/lib/heroes";
 import { maxClipBytes } from "@/lib/video";
 
 export const clipVisibility = z.enum(["public", "unlisted", "private"]);
@@ -9,8 +9,8 @@ export const feedName = z.enum(["foryou", "following", "trending", "latest"]);
 export const heroTags = z
   .array(z.string())
   .max(5, "Add up to 5 tags.")
-  .refine((tags) => new Set(tags).size === tags.length, "Tags must be unique.")
-  .refine((tags) => tags.every((tag) => isValidTag(tag)), "Tags can use letters, numbers and dashes (up to 40 characters).");
+  .refine((tags) => new Set(tags.map(tagKey)).size === tags.length, "Tags must be unique (capital letters do not make a tag different).")
+  .refine((tags) => tags.every((tag) => isValidTag(tag)), "Tags can use letters, numbers, spaces and hyphens (up to 40 characters).");
 
 /** A post's title and description each have their own limit (spaces, punctuation and line breaks count; an emoji is one). */
 export const titleLimitMessage = `Keep the title under ${POST_TITLE_MAX} characters.`;

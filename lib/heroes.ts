@@ -127,7 +127,7 @@ export const heroes: Hero[] = [
 const byId = new Map(heroes.map((hero) => [hero.id, hero]));
 
 export function heroById(id: string) {
-  return byId.get(id) ?? null;
+  return byId.get(id) ?? byId.get(id.toLowerCase()) ?? null;
 }
 
 export const heroRoles: HeroRole[] = ["tank", "fighter", "assassin", "mage", "marksman", "support"];
@@ -203,32 +203,65 @@ export function resolveHeroQuery(query: string, limit = 60) {
   return searchHeroes(needle, limit).map((hero) => hero.id);
 }
 
-/** Tags are stored as lowercase slugs: letters, numbers and dashes (max 40). */
-const TAG_PATTERN = /^[a-z0-9-]{1,40}$/;
+/**
+ * A tag is kept exactly as the person typed it: any capitalisation, letters, numbers, spaces and hyphens, up to 40
+ * characters ("MLBBMemories", "Dawn Clips Update", "Dawn-Clips-Update" are three different tags). Heroes are stored by
+ * their id ("terizla") and shown by name. Whether two tags are the same is decided on `tagKey` (case ignored), so
+ * "FanArt" and "fanart" are one tag; the database does the same with clips.hero_tag_keys.
+ */
+export const TAG_MAX = 40;
+const TAG_PATTERN = /^[A-Za-z0-9](?:[A-Za-z0-9 -]{0,38}[A-Za-z0-9])?$/;
 
 export function isValidTag(tag: string) {
-  return TAG_PATTERN.test(tag);
+  return TAG_PATTERN.test(tag) && !tag.includes("  ");
 }
 
-/** "Exp lane" → "exp-lane". Returns "" when nothing usable is left. */
-export function slugifyTag(text: string) {
+/**
+ * What a typed tag becomes: the same text, tidied. Accents are dropped, any other character (punctuation, "#", "_",
+ * emoji) acts as a word break, runs of spaces become one, and spaces or hyphens at the ends are trimmed. Capitalisation
+ * and the spaces or hyphens between words are never touched. Returns "" when nothing usable is left.
+ */
+export function cleanTagText(text: string) {
   return text
     .normalize("NFKD")
     .replace(/[̀-ͯ]/g, "")
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-+|-+$/g, "")
-    .slice(0, 40)
-    .replace(/-+$/g, "");
+    .replace(/[^A-Za-z0-9 -]+/g, " ")
+    .replace(/ {2,}/g, " ")
+    .replace(/^[ -]+|[ -]+$/g, "")
+    .slice(0, TAG_MAX)
+    .replace(/[ -]+$/g, "");
 }
 
-/** Display name for a stored tag: the hero name, or the custom tag title-cased ("exp-lane" → "Exp Lane"). */
+/** What decides whether two tags are the same tag: the text without regard to capitalisation. */
+export function tagKey(tag: string) {
+  return tag.trim().toLowerCase();
+}
+
+export function sameTag(a: string, b: string) {
+  return tagKey(a) === tagKey(b);
+}
+
+/** The tags without repeats (capitalisation ignored); the first one written stays. */
+export function dedupeTags(tags: string[]) {
+  const seen = new Set<string>();
+  return tags.filter((tag) => {
+    const key = tagKey(tag);
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}
+
+const fold = (value: string) => value.toLowerCase().replace(/[^a-z0-9]+/g, "");
+const heroByFolded = new Map(heroes.flatMap((hero) => [[fold(hero.name), hero], [fold(hero.id), hero]] as const));
+
+/** The hero a typed tag names ("yu zhong", "Yu-Zhong", "xborg"), so typing a hero's name tags the hero, not a lookalike. */
+export function heroForTagText(text: string) {
+  const key = fold(text);
+  return key ? (heroByFolded.get(key) ?? null) : null;
+}
+
+/** Display text for a stored tag: the hero's name for a hero id, otherwise the tag exactly as it was written. */
 export function tagLabel(tag: string) {
-  const hero = heroById(tag);
-  if (hero) return hero.name;
-  return tag
-    .split("-")
-    .filter(Boolean)
-    .map((word) => word.charAt(0).toUpperCase() + word.slice(1))
-    .join(" ");
+  return heroById(tag)?.name ?? tag;
 }

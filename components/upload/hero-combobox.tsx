@@ -2,7 +2,7 @@
 
 import { X } from "lucide-react";
 import { useId, useMemo, useRef, useState } from "react";
-import { heroLane, laneLabels, roleLabel, searchHeroes, slugifyTag, tagLabel } from "@/lib/heroes";
+import { cleanTagText, heroForTagText, heroLane, laneLabels, roleLabel, sameTag, searchHeroes, tagLabel } from "@/lib/heroes";
 import { cn } from "@/lib/utils";
 
 const MAX_HEROES = 5;
@@ -30,7 +30,8 @@ export function HeroCombobox({
   const [active, setActive] = useState(0);
   const full = selected.length >= MAX_HEROES;
 
-  // Hero matches first, then "Add “whatever you typed”" so any hero, role or lane can be tagged freely.
+  // Hero matches first, then "Add “whatever you typed”" so any hero, role or lane can be tagged freely. A custom tag
+  // keeps the text and capitalisation as typed; a hero's name (however it is spaced) picks the hero instead.
   const options = useMemo<Option[]>(() => {
     const text = query.trim();
     if (!text) return [];
@@ -38,9 +39,13 @@ export function HeroCombobox({
       .filter((hero) => !selected.includes(hero.id))
       .slice(0, 30)
       .map((hero) => ({ kind: "hero", id: hero.id, name: hero.name, meta: `${roleLabel(hero.role)} · ${laneLabels[heroLane(hero)]}` }));
-    const slug = slugifyTag(text);
-    if (slug && !selected.includes(slug) && !list.some((option) => option.id === slug)) {
-      list.push({ kind: "custom", id: slug, name: tagLabel(slug) });
+    const named = heroForTagText(text);
+    if (named && !selected.includes(named.id) && !list.some((option) => option.id === named.id)) {
+      list.unshift({ kind: "hero", id: named.id, name: named.name, meta: `${roleLabel(named.role)} · ${laneLabels[heroLane(named)]}` });
+    }
+    const clean = cleanTagText(text);
+    if (clean && !named && !selected.some((tag) => sameTag(tag, clean)) && !list.some((option) => sameTag(option.id, clean))) {
+      list.push({ kind: "custom", id: clean, name: clean });
     }
     return list;
   }, [query, selected]);
@@ -49,7 +54,7 @@ export function HeroCombobox({
   const current = options[Math.min(active, options.length - 1)];
 
   function add(id: string) {
-    if (full || selected.includes(id)) return;
+    if (full || selected.some((tag) => sameTag(tag, id))) return;
     onChange([...selected, id]);
     setQuery("");
     setActive(0);
@@ -57,8 +62,8 @@ export function HeroCombobox({
   }
 
   function addCustomFromQuery() {
-    const slug = slugifyTag(query);
-    if (slug) add(slug);
+    const clean = cleanTagText(query);
+    if (clean) add(heroForTagText(clean)?.id ?? clean);
   }
 
   function remove(id: string) {
@@ -156,7 +161,7 @@ export function HeroCombobox({
         />
       </div>
       {query.trim() && !full ? (
-        <p className="mt-1.5 px-1 text-xs text-muted">Press Enter to pick the highlighted option, or comma to add “{query.trim()}” as typed.</p>
+        <p className="mt-1.5 px-1 text-xs text-muted">Press Enter to pick the highlighted option, or comma to add “{cleanTagText(query) || query.trim()}” as typed.</p>
       ) : null}
 
       {showList ? (
