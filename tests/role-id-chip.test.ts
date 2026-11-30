@@ -110,7 +110,8 @@ test("profile photos open full screen, on the profile page and in Settings, for 
   assert.match(read("components/profile/profile-view.tsx"), /<AvatarViewer src=\{profile\.avatarUrl\} name=\{profile\.displayName\} size=\{80\}/);
   assert.match(read("components/settings/public-profile-section.tsx"), /<AvatarViewer src=\{profile\.avatarUrl\}/);
   const box = read("components/ui/image-lightbox.tsx");
-  assert.match(box, /round \? "left-3" : "right-3"/);
+  assert.match(box, /fixed right-3 top-3/, "the close button is at the top right for photos and profile photos alike");
+  assert.doesNotMatch(box, /left-3/);
   assert.match(box, /rounded-full object-cover/);
   assert.match(box, /onCancel=/, "Escape closes it");
 });

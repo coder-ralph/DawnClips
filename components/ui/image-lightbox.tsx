@@ -6,7 +6,7 @@ import { useEffect, useRef } from "react";
 /**
  * A larger view of one image. It is a native modal <dialog>, so Escape closes only this view (the post viewer behind it
  * ignores Escape while a dialog is open), focus stays inside it, and a click outside the image closes it.
- * `round` is for profile photos: a large circle, with the close button at the top left.
+ * `round` is for profile photos: a large circle. The close button is always at the top right.
  */
 export function ImageLightbox({ src, alt, onClose, round = false }: { src: string; alt: string; onClose: () => void; round?: boolean }) {
   const ref = useRef<HTMLDialogElement>(null);
@@ -35,7 +35,7 @@ export function ImageLightbox({ src, alt, onClose, round = false }: { src: strin
         onClick={onClose}
         aria-label="Close photo"
         autoFocus
-        className={`fixed top-3 z-10 flex h-10 w-10 items-center justify-center rounded-full bg-black/70 text-white hover:bg-black ${round ? "left-3" : "right-3"}`}
+        className="fixed right-3 top-3 z-10 flex h-10 w-10 items-center justify-center rounded-full bg-black/70 text-white hover:bg-black"
       >
         <X aria-hidden="true" className="h-5 w-5" />
       </button>
