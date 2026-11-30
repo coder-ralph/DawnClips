@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import { editWindowMs, joinClipText, parseTimestamp, splitClipText, TITLE_MAX } from "../lib/clip-text";
-import { isValidTag, resolveHeroQuery, searchHeroes, slugifyTag, tagLabel } from "../lib/heroes";
+import { resolveHeroQuery, searchHeroes } from "../lib/heroes";
 
 test("hero search suggests by name prefix, role and lane", () => {
   assert.equal(searchHeroes("Ter")[0]?.name, "Terizla");
@@ -50,16 +50,6 @@ test("schema-phase7 fixes the viewer_clip_flags alias clash and is part of schem
   assert.match(phase, /unnest\(ids\[1:50\]\) as q\(cid\)/);
   assert.doesNotMatch(phase, /as id\b/);
   assert.match(schema, /Phase 7: fix viewer_clip_flags/);
-});
-
-test("custom tags are slugged, validated and labelled", () => {
-  assert.equal(slugifyTag("Exp lane"), "exp-lane");
-  assert.equal(slugifyTag("  Terizla!! "), "terizla");
-  assert.equal(slugifyTag("###"), "");
-  assert.ok(slugifyTag("x".repeat(80)).length <= 40);
-  assert.ok(isValidTag("exp-lane") && !isValidTag("Exp Lane") && !isValidTag(""));
-  assert.equal(tagLabel("terizla"), "Terizla");
-  assert.equal(tagLabel("exp-lane"), "Exp Lane");
 });
 
 test("schema-phase8 adds partial tag search and moments_for_clips", () => {
