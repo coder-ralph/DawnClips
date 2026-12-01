@@ -2,6 +2,7 @@
 
 import { Heart, Image as ImageIcon, MessageCircle, Play, X } from "lucide-react";
 import Link from "next/link";
+import { usePathname } from "next/navigation";
 import { useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { Avatar } from "@/components/ui/avatar";
 import { buttonClasses } from "@/components/ui/button";
@@ -226,7 +227,7 @@ function ThreadDialog({ item, person, onClose }: { item: ProfileComment; person:
           <button type="button" onClick={onClose} className={buttonClasses({ variant: "secondary" })}>
             Close
           </button>
-          <Link href={item.href} className={buttonClasses()}>
+          <Link href={item.href} onClick={onClose} className={buttonClasses()}>
             Open full thread →
           </Link>
         </div>
@@ -244,6 +245,14 @@ export function ProfileComments({ items, person }: { items: ProfileComment[]; pe
   const [filter, setFilter] = useState<CommentFilter>("all");
   const [grouped, setGrouped] = useState(true);
   const [openId, setOpenId] = useState<string | null>(null);
+  // A post or clip opens over this page as an overlay, so this component stays mounted while the address changes. The
+  // preview is closed whenever the path changes, so it never stays on top of the post or clip that was just opened.
+  const pathname = usePathname();
+  const [seenPath, setSeenPath] = useState(pathname);
+  if (seenPath !== pathname) {
+    setSeenPath(pathname);
+    setOpenId(null);
+  }
   const inBrowser = useSyncExternalStore(noSubscription, () => true, () => false);
   const switchId = useId();
 
