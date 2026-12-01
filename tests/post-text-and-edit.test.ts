@@ -125,7 +125,7 @@ test("the timestamp tooltip component is used for posts, comments, tiles, notifi
     "components/feed/clip-tile.tsx",
     "components/social/comment-section.tsx",
     "components/notifications/notification-list.tsx",
-    "app/(main)/profile/[id]/page.tsx",
+    "components/profile/profile-comments.tsx",
   ]) {
     assert.match(read(file), /<RelativeTime /, file);
   }

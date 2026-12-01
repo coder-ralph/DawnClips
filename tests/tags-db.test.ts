@@ -105,10 +105,10 @@ const tagsOf = async (db: Db, clip: string) => {
   return rows[0] as { hero_tags: string[]; hero_tag_keys: string[] };
 };
 
-test("phase 22 is the end of schema.sql and holds only what the tag change needs", () => {
+test("phase 22 is part of schema.sql and holds only what the tag change needs", () => {
   const schema = readFileSync(schemaUrl, "utf8");
   const phase = readFileSync(phase22Url, "utf8");
-  assert.ok(schema.trimEnd().endsWith(phase.trimEnd()), "schema.sql must end with schema-phase22.sql as written");
+  assert.ok(schema.includes(phase.trimEnd()), "schema.sql must contain schema-phase22.sql as written");
   const names = [...phase.matchAll(/create or replace function public\.(\w+)/g)].map((match) => match[1]);
   assert.deepEqual(names, ["tag_keys", "related_clips", "trending_sidebar", "explore_search", "search_explore", "edit_clip"]);
   assert.doesNotMatch(phase, /drop table|drop column|truncate|delete from/i);

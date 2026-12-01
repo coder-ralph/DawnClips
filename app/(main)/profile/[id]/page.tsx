@@ -8,21 +8,22 @@ import { Suspense } from "react";
 import { ClipList } from "@/components/feed/clip-list";
 import { FeedSkeleton } from "@/components/feed/clip-skeleton";
 import { PeopleList } from "@/components/profile/people-list";
+import { ProfileComments } from "@/components/profile/profile-comments";
 import { ProfileTabs, profileTab, type ProfileTab } from "@/components/profile/profile-tabs";
 import { ProfileView } from "@/components/profile/profile-view";
 import { buttonClasses } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
 import { PageContainer } from "@/components/ui/page-container";
-import { RelativeTime } from "@/components/ui/relative-time";
 import { OpenUploadButton } from "@/components/upload/open-upload-button";
 import { siteConfig } from "@/config/site";
 import { listProfileFeed } from "@/lib/clips";
 import { normalizeLanguage, translate } from "@/lib/i18n";
 import { fetchProfilePeople } from "@/lib/people";
+import { signPostCover } from "@/lib/post-media";
 import { getPublicProfile } from "@/lib/profile";
+import { parseProfileComments, type ProfileComment } from "@/lib/profile-comments";
 import { parseRelationship } from "@/lib/relationships";
 import { callSocial } from "@/lib/social";
-import { clipPath } from "@/lib/routes";
 
 type ActivityRow = {
   id?: string;
@@ -102,6 +103,17 @@ async function ProfileContent({
   ]);
   const language = normalizeLanguage((await cookies()).get("dawnclips-language")?.value);
   const rows = activity?.ok ? activity.data ?? [] : [];
+  // The Comments tab shows each comment's post or clip thumbnail. A photo post's cover is private, so it is signed here
+  // (the database already left out everything this viewer may not see).
+  const comments: ProfileComment[] =
+    tab === "comments" && !isHidden
+      ? await Promise.all(
+          parseProfileComments(rows).map(async ({ clipId, clipUserId, videoThumbnailUrl, cover, ...comment }) => ({
+            ...comment,
+            thumbnailUrl: cover ? ((await signPostCover(clipUserId, clipId, cover))?.url ?? null) : videoThumbnailUrl,
+          })),
+        )
+      : [];
 
   return (
     <>
@@ -145,19 +157,12 @@ async function ProfileContent({
           <EmptyState icon={tab === "comments" ? MessageCircle : Users} title={translate(language, tab)} body={translate(language, "noResults")} />
         ) : null}
 
-        {!isHidden && tab === "comments" && rows.length > 0 ? (
-          <ul className="divide-y">
-            {rows.map((row) => (
-              <li key={row.id}>
-                <Link href={clipPath({ id: row.clip_id ?? "", kind: row.kind }, "#comments")} className="block px-4 py-3 transition-colors hover:bg-hover md:px-5">
-                  <span className="block truncate text-xs text-muted">
-                    On {row.title || "a photo post"} · {row.created_at ? <RelativeTime value={row.created_at} /> : null}
-                  </span>
-                  <span className="mt-1 block whitespace-pre-wrap break-words text-[15px] leading-6">{row.content || "Photo"}</span>
-                </Link>
-              </li>
-            ))}
-          </ul>
+        {!isHidden && tab === "comments" && comments.length > 0 ? (
+          <ProfileComments
+            key={profile.id}
+            items={comments}
+            person={{ displayName: profile.displayName, username: profile.username, avatarUrl: profile.avatarUrl ?? null }}
+          />
         ) : null}
 
         {!isHidden && people?.ok && people.page.people.length === 0 ? (
