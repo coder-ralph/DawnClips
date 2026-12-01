@@ -37,6 +37,9 @@
   --popover-border: #3f3f46;
   --popover-hover: rgb(39 39 42 / 0.8);
   --popover-shadow: 0 25px 50px -12px rgb(0 0 0 / 0.65);
+  /* The selected filter pill (profile Comments tab): brand gold on dark, ink on light, as in the design. */
+  --pill-active: var(--accent);
+  --pill-active-fg: var(--accent-fg);
   color-scheme: dark;
 }
 
@@ -63,6 +66,8 @@
   --popover-border: #e4e4e7;
   --popover-hover: #f4f4f5;
   --popover-shadow: 0 10px 15px -3px rgb(0 0 0 / 0.12), 0 4px 6px -4px rgb(0 0 0 / 0.12);
+  --pill-active: #0f172a;
+  --pill-active-fg: #ffffff;
   color-scheme: light;
 }
 
@@ -74,6 +79,8 @@
   --color-popover-line: var(--popover-border);
   --color-popover-hover: var(--popover-hover);
   --shadow-popover: var(--popover-shadow);
+  --color-pill-active: var(--pill-active);
+  --color-pill-active-fg: var(--pill-active-fg);
   --color-hover: var(--hover);
   --color-active: var(--active);
   --color-line: var(--border);
