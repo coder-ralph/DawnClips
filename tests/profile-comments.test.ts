@@ -174,6 +174,10 @@ test("the Comments tab keeps its controls accessible and its rows free of nested
   assert.match(source, /onCancel=/, "Escape closes the thread preview");
   // The row's own button has no children; the links sit beside it, not inside it.
   assert.match(source, /<button\s+type="button"\s+onClick=\{onOpen\}[\s\S]*?\/>\s*<div className="pointer-events-none/);
+  // "Open full thread" closes the preview at once, and a change of path closes it too (a post or clip opens as an overlay
+  // on top of this page, which stays mounted).
+  assert.match(source, /<Link href=\{item\.href\} onClick=\{onClose\}/);
+  assert.match(source, /const pathname = usePathname\(\);[\s\S]*?if \(seenPath !== pathname\) \{\s*setSeenPath\(pathname\);\s*setOpenId\(null\);/);
   // Only the app's own colour tokens (an unknown class would leave a surface transparent).
   assert.doesNotMatch(source, /bg-background-secondary|dark:|bg-\[#|text-\[#/);
   // The "Jump to thread" link only hides on devices that can hover, so a touch screen always has it.
