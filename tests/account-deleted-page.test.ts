@@ -50,10 +50,14 @@ test("the delete route issues the receipt only after the deletion succeeded", ()
 
 test("the confirmation page is public, branded, and only shown after a deletion", () => {
   const source = strip(read("app/account-deleted/page.tsx"));
-  assert.match(source, /Your DawnClips account has been successfully deleted\./);
-  assert.match(source, /Your account and associated data have been removed\./);
+  assert.match(source, /Your account has been deleted/);
+  assert.match(source, /Your DawnClips profile, gameplay clips, photo posts, comments, and sign-in credentials have been permanently removed\./);
+  for (const line of ["Profile & MLBB ID removed", "Clips, posts & comments erased", "Active sessions signed out"]) assert.ok(source.includes(line), line);
   assert.match(source, /Back to Home/);
   assert.match(source, /href="\/"/);
+  assert.match(source, /href="\/explore"[\s\S]*Explore clips/);
+  assert.match(source, /Want to start fresh\?[\s\S]*href="\/sign-up"[\s\S]*Create a new account/);
+  assert.match(source, /siteConfig\.disclaimer/);
   assert.match(source, /<Logo/);
   assert.match(source, /verifyReceipt\(process\.env\.CLERK_SECRET_KEY, receipt\)\)\) redirect\("\/"\)/);
   assert.match(source, /index: false/);
