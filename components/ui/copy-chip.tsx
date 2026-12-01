@@ -10,11 +10,24 @@ import { copyText } from "@/lib/copy-text";
 const COPIED_MS = 2000;
 
 /**
- * A small monospace chip ("Role ID: 257763679") that copies its value in one click. The copy icon turns into a green
- * "Copied" the moment the browser has accepted the text, and back after two seconds. If the browser refuses, a toast
- * says so instead of showing "Copied".
+ * Copies an ID in one click. The copy icon turns into a green "Copied" the moment the browser has accepted the text, and
+ * back after two seconds. If the browser refuses, a toast says so instead of showing "Copied".
+ *   chip   a small monospace chip with a border ("Game ID: 257763679"), used in Settings
+ *   inline plain text that sits in a line of profile details ("Game ID: 257763679") with a small copy icon, no border
  */
-export function CopyChip({ label, value, title, failureMessage }: { label: string; value: string; title: string; failureMessage?: string }) {
+export function CopyChip({
+  label,
+  value,
+  title,
+  failureMessage,
+  variant = "chip",
+}: {
+  label: string;
+  value: string;
+  title: string;
+  failureMessage?: string;
+  variant?: "chip" | "inline";
+}) {
   const toast = useToast();
   const [copied, setCopied] = useState(false);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -37,28 +50,51 @@ export function CopyChip({ label, value, title, failureMessage }: { label: strin
     timer.current = setTimeout(() => setCopied(false), COPIED_MS);
   }
 
+  const feedback = copied ? (
+    <span className="inline-flex items-center gap-1 font-medium text-success">
+      <Check aria-hidden="true" className="h-3.5 w-3.5" />
+      Copied
+    </span>
+  ) : (
+    <Copy aria-hidden="true" className={variant === "inline" ? "h-3 w-3" : "h-3.5 w-3.5"} />
+  );
+  // Screen readers hear the result; the button's own label does not change.
+  const status = (
+    <span role="status" className="sr-only">
+      {copied ? `${label} copied` : ""}
+    </span>
+  );
+
+  if (variant === "inline") {
+    return (
+      <>
+        <span className="inline-flex items-center gap-1">
+          <span>
+            {label}: <span className="tabular-nums text-foreground">{value}</span>
+          </span>
+          <button
+            type="button"
+            onClick={() => void copy()}
+            title={title}
+            aria-label={`${label} ${value}. ${title}`}
+            className="-my-1 inline-flex h-6 cursor-pointer items-center justify-center gap-1 rounded-md px-1 text-xs text-muted transition-colors hover:bg-hover hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent-text"
+          >
+            {feedback}
+          </button>
+        </span>
+        {status}
+      </>
+    );
+  }
+
   return (
     <>
-      <button
-        type="button"
-        onClick={() => void copy()}
-        title={title}
-        aria-label={`${label} ${value}. ${title}`}
-        className={chipAction}
-      >
+      <button type="button" onClick={() => void copy()} title={title} aria-label={`${label} ${value}. ${title}`} className={chipAction}>
         <span>{label}:</span>
         <span className="font-mono tabular-nums text-foreground">{value}</span>
-        {copied ? (
-          <span className="inline-flex items-center gap-1 font-medium text-success">
-            <Check aria-hidden="true" className="h-3.5 w-3.5" />
-            Copied
-          </span>
-        ) : (
-          <Copy aria-hidden="true" className="h-3.5 w-3.5" />
-        )}
+        {feedback}
       </button>
-      {/* Screen readers hear the result; the button's own label does not change. */}
-      <span role="status" className="sr-only">{copied ? `${label} copied` : ""}</span>
+      {status}
     </>
   );
 }

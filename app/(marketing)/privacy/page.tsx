@@ -60,7 +60,7 @@ export default function PrivacyPage() {
       </p>
       <h3>Profile details you add</h3>
       <p>
-        You can set a username, display name, bio, country, Role ID, Zone ID and language. Your Zone ID is private. Your Role ID is shown on your
+        You can set a username, display name, bio, country, Game ID, Zone ID and language. Your Zone ID is private. Your Game ID is shown on your
         profile.
       </p>
       <h3>Content and interactions</h3>
@@ -140,7 +140,7 @@ export default function PrivacyPage() {
         <li><strong>Unlisted clips</strong> are not listed but can be opened by anyone who has the link.</li>
         <li><strong>Private clips</strong> are visible only to you.</li>
         <li>
-          Your public profile shows your display name, username, picture, bio, country, Role ID, join month and follower, following and highlight
+          Your public profile shows your display name, username, picture, bio, country, Game ID, join month and follower, following and highlight
           counts. In Settings you can hide highlights, following, followers, comments and likes.
         </li>
         <li>Comments you write on public clips are visible to people who can see those clips.</li>

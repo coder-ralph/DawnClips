@@ -171,7 +171,7 @@ test("Edit profile has the rank and roles fields, with the info tooltip", () => 
   assert.ok(modal.includes('const rolesTooltip = "Select up to two roles. If you play across multiple playstyles, select All-Rounder.";'));
   assert.match(modal, /<InfoTip text=\{rolesTooltip\} label="About favorite roles" \/>/);
   // The existing IDs tooltip still works.
-  assert.match(modal, /<InfoTip text=\{idsTooltip\} label="About Role ID and Zone ID" \/>/);
+  assert.match(modal, /<InfoTip text=\{idsTooltip\} label="About Game ID and Zone ID" \/>/);
   assert.match(modal, /highestRank: string \| null;\s*rankStars: number \| null;\s*favoriteRoles: string\[\];/);
 
   const rank = strip(read("components/profile/rank-fields.tsx"));

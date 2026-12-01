@@ -14,7 +14,7 @@ export const profileUpdateSchema = z.object({
     .string()
     .trim()
     .refine((value) => value === "" || /^[0-9]{1,12}$/.test(value), {
-      message: "Role ID must be 1–12 digits.",
+      message: "Game ID must be 1–12 digits.",
     }),
   zoneId: z
     .string()

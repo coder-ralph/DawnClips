@@ -28,7 +28,7 @@ export type EditableProfile = {
   avatarUrl: string | null;
 };
 
-const idsTooltip = "ML role id is public to your profile, zone id is private/hidden.";
+const idsTooltip = "Game ID is public to your profile, Zone ID is private/hidden.";
 const rolesTooltip = "Select up to two roles. If you play across multiple playstyles, select All-Rounder.";
 const maxPictureBytes = 10 * 1024 * 1024;
 const pictureTypes = ["image/jpeg", "image/png", "image/webp", "image/gif"];
@@ -253,11 +253,11 @@ function EditForm({
         <div>
           <div className="mb-1.5 flex items-center justify-between">
             <span className="text-sm font-medium">Mobile Legends IDs <span className="font-normal text-muted">(optional)</span></span>
-            <InfoTip text={idsTooltip} label="About Role ID and Zone ID" />
+            <InfoTip text={idsTooltip} label="About Game ID and Zone ID" />
           </div>
           <div className="grid gap-3 sm:grid-cols-2">
             <label className="block">
-              <span className="text-xs text-muted">Role ID · public</span>
+              <span className="text-xs text-muted">Game ID · public</span>
               <input name="roleId" defaultValue={profile.roleId ?? ""} inputMode="numeric" maxLength={12} className={`${inputClass} mt-1`} />
             </label>
             <label className="block">

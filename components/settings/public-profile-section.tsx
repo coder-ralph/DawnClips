@@ -24,9 +24,9 @@ export function PublicProfileSection({ profile }: { profile: OwnProfile }) {
             {profile.bio ? <p className="mt-1.5 whitespace-pre-wrap break-words text-[15px] leading-6">{profile.bio}</p> : <p className="mt-1.5 text-sm text-muted">No bio yet.</p>}
             <div className="mt-3 flex flex-wrap items-center gap-2">
               {profile.roleId ? (
-                <CopyChip label="Role ID" value={profile.roleId} title="Click to copy MLBB Role ID" />
+                <CopyChip label="Game ID" value={profile.roleId} title="Click to copy MLBB Game ID" />
               ) : (
-                <span className={chipStatic}>Role ID: <span className="font-mono text-accent-text">Not set</span></span>
+                <span className={chipStatic}>Game ID: <span className="font-mono text-accent-text">Not set</span></span>
               )}
               {/* The Zone ID is private: only whether it is set is shown, never the number. */}
               <span className={chipStatic}>

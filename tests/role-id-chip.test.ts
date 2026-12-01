@@ -64,7 +64,7 @@ test("copyText falls back to a hidden textarea, and always removes it", async ()
   }
 });
 
-test("the Role ID chip: monospace value, copy icon, 'Copied' feedback, tooltip, no false success", () => {
+test("the Game ID chip: monospace value, copy icon, 'Copied' feedback, tooltip, no false success", () => {
   const chip = read("components/ui/copy-chip.tsx");
   assert.match(chip, /font-mono/);
   assert.match(chip, /<Copy aria-hidden/);
@@ -77,12 +77,20 @@ test("the Role ID chip: monospace value, copy icon, 'Copied' feedback, tooltip, 
   assert.match(chip, /if \(timer\.current\) clearTimeout\(timer\.current\)/);
 });
 
-test("the Role ID is a chip on the profile page and in Settings; Settings has Edit profile and a chip-styled View profile", () => {
+test("the Game ID sits inline (no box) on the profile page and is a chip in Settings; Settings has Edit profile and a chip-styled View profile", () => {
   const profile = read("components/profile/profile-view.tsx");
-  assert.match(profile, /<CopyChip label="Role ID" value=\{profile\.roleId\} title="Click to copy MLBB Role ID"/);
-  assert.doesNotMatch(profile, /Role ID: <span/);
+  assert.match(profile, /<CopyChip variant="inline" label="Game ID" value=\{profile\.roleId\} title="Click to copy MLBB Game ID"/);
+  assert.doesNotMatch(profile, /Role ID|Game ID: <span/);
+  // The inline version has no border or background of its own, only a small icon button.
+  const copy = read("components/ui/copy-chip.tsx");
+  const inline = copy.slice(copy.indexOf('if (variant === "inline")'), copy.indexOf("return (", copy.indexOf('if (variant === "inline")') + 40) + 1);
+  assert.ok(inline.includes("tabular-nums text-foreground") && inline.includes("h-6") && !/\bborder\b/.test(inline.replace(/focus-visible:outline-[^"]*/g, "")), "no border box in the inline version");
+  assert.doesNotMatch(inline, /chipAction|chipStatic|font-mono/);
+  assert.match(copy, /variant = "chip"/, "Settings keeps the bordered chip by default");
   const settings = read("components/settings/public-profile-section.tsx");
-  assert.match(settings, /<CopyChip label="Role ID" value=\{profile\.roleId\}/);
+  assert.match(settings, /<CopyChip label="Game ID" value=\{profile\.roleId\} title="Click to copy MLBB Game ID" \/>/);
+  assert.doesNotMatch(settings, /variant="inline"/);
+  assert.match(settings, /Game ID: <span className="font-mono text-accent-text">Not set/);
   // The label is "View profile" again, it goes to the person's own profile, and it shares the chips' look.
   assert.match(settings, /href=\{`\/profile\/\$\{profile\.username\}`\} className=\{chipLink\}>View profile<\/Link>/);
   assert.doesNotMatch(settings, /View your profile/);

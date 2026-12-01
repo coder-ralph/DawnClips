@@ -28,9 +28,14 @@ export function ProfileView({ profile, relationship = noRelationship }: { profil
       ) : profile.isOwn ? (
         <p className="mt-3 text-[15px] text-muted">Add a short bio from Edit profile.</p>
       ) : null}
-      <div className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-2 text-sm text-muted">
+      <div className="mt-2 flex flex-wrap items-center gap-x-1 gap-y-2 text-sm text-muted">
         <span>{country} · Joined {formatJoinDate(profile.createdAt)}</span>
-        {profile.roleId ? <CopyChip label="Role ID" value={profile.roleId} title="Click to copy MLBB Role ID" /> : null}
+        {profile.roleId ? (
+          <span className="inline-flex items-center gap-1">
+            <span aria-hidden="true">·</span>
+            <CopyChip variant="inline" label="Game ID" value={profile.roleId} title="Click to copy MLBB Game ID" />
+          </span>
+        ) : null}
       </div>
       <ProfileGameInfo highestRank={profile.highestRank} rankStars={profile.rankStars} favoriteRoles={profile.favoriteRoles} />
       {/* The key re-reads the counts after a refresh (for example once a follower was removed). */}
