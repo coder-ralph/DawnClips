@@ -24,7 +24,7 @@ async function ownerProfileId(): Promise<string | null> {
 export async function notifyOwner(message: AlertMessage): Promise<number> {
   const profileId = await ownerProfileId();
   if (!profileId) return 0;
-  return sendPushToProfile(profileId, { ...message, icon: "/logo-mark.png", badge: "/logo-mark.png" });
+  return sendPushToProfile(profileId, { ...message, icon: "/logo-mark.png", badge: "/push-badge.png" });
 }
 
 /** How many of the owner's browsers can receive an alert right now. */

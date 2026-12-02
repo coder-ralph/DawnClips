@@ -70,5 +70,5 @@ export function pushPayload(notice: PushNotice): PushPayload | null {
     default:
       return null;
   }
-  return { title: "DawnClips", body, url, tag: `dawnclips-${notice.id}`, icon: "/logo-mark.png", badge: "/logo-mark.png" };
+  return { title: "DawnClips", body, url, tag: `dawnclips-${notice.id}`, icon: "/logo-mark.png", badge: "/push-badge.png" };
 }

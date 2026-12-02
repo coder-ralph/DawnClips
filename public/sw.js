@@ -22,7 +22,7 @@ self.addEventListener("push", (event) => {
     self.registration.showNotification(typeof data.title === "string" ? data.title : "DawnClips", {
       body: data.body,
       icon: typeof data.icon === "string" ? data.icon : "/logo-mark.png",
-      badge: typeof data.badge === "string" ? data.badge : "/logo-mark.png",
+      badge: typeof data.badge === "string" ? data.badge : "/push-badge.png",
       // The same tag replaces a notification that is already showing instead of stacking a second copy.
       tag: typeof data.tag === "string" ? data.tag : undefined,
       data: { url },
