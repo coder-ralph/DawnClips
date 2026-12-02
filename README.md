@@ -90,7 +90,7 @@ Limits to know about:
 - If permission is blocked in the browser, Settings says so; it can only be changed in the browser's site settings.
 - A notification is sent only when the action went through this server. A message sent while the device is offline is held by the push service for up to an hour, then dropped; the in-app notification is still there.
 - Opening a push does not mark the notification as read, and the badge on the app icon is not synced.
-- The small icon in the Android status bar (`badge`) is `public/push-badge.png`: a 96×96 white silhouette of the logo on a truly transparent background. Android draws only its shape, so a coloured logo would show as a solid blob. The large colour logo (`icon`) is still `public/logo-mark.png`.
+- The small icon in the Android status bar (`badge`) is `public/push-badge.png`: a 96×96 white silhouette of the logo on a truly transparent background, scaled to fill the width (about 5% margin) so it is as big as other apps' badges. Android draws only its shape, so a coloured logo would show as a solid blob. The large colour logo (`icon`) is still `public/logo-mark.png`.
 - The service worker (`public/sw.js`) only shows notifications and handles taps. It caches nothing and does not touch requests or video.
 - The delivery path has been tested against a real Postgres schema and in unit tests, but a real push to a real phone needs your keys and a device; test that after deploying.
 

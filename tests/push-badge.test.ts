@@ -46,7 +46,7 @@ function decodeRgba(file: Buffer) {
   return { width, height, pixels: out };
 }
 
-test("the push badge is a square, truly transparent, pure white silhouette with room around it", () => {
+test("the push badge is a square, truly transparent, pure white silhouette that fills the badge", () => {
   const { width, height, pixels } = decodeRgba(readFileSync(new URL("../public/push-badge.png", import.meta.url)));
   assert.equal(width, height);
   assert.ok(width >= 72 && width <= 128, "a small square, as Android wants for a status-bar badge");
@@ -72,8 +72,10 @@ test("the push badge is a square, truly transparent, pure white silhouette with 
   }
   assert.ok(clear > width * height * 0.5, "the background is really transparent (alpha 0), not a drawn pattern");
   assert.ok(opaque > 200, "the shape is solid");
-  const margin = Math.round(width * 0.12);
-  assert.ok(minX >= margin && minY >= margin && width - 1 - maxX >= margin && height - 1 - maxY >= margin, "at least ~12% transparent padding on every side");
+  // It fills the badge like other apps' badges (Android draws it small), with a thin margin so nothing touches the edge.
+  const margin = Math.round(width * 0.03);
+  assert.ok(minX >= margin && minY >= margin && width - 1 - maxX >= margin && height - 1 - maxY >= margin, "a little transparent padding on every side");
+  assert.ok(maxX - minX + 1 >= width * 0.8, "the logo spans most of the width, so it is not tiny in the status bar");
 });
 
 test("pushes use the badge for the status bar and keep the colour logo as the large icon", () => {
