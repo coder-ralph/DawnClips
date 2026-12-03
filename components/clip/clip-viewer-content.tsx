@@ -69,6 +69,8 @@ export async function ClipViewerContent({ id, mode, opened }: { id: string; mode
       key={clip.id}
       clip={clip}
       liked={Boolean(flags?.ok && flags.data?.[id]?.liked)}
+      // Signed out there is nothing to ask (not liked); signed in, a failed lookup says nothing either way.
+      likedKnown={!signedIn || Boolean(flags?.ok)}
       saved={Boolean(flags?.ok && flags.data?.[id]?.bookmarked)}
       following={Boolean(flags?.ok && flags.data?.[id]?.following)}
       muted={Boolean(flags?.ok && flags.data?.[id]?.muted)}

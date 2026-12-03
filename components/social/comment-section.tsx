@@ -23,12 +23,14 @@ import { commentLikeLabel } from "@/lib/a11y-labels";
 import { browserStorage, readHidden, withHidden, writeHidden } from "@/lib/hidden-comments";
 import { apiErrorMessage } from "@/lib/api-client";
 import { withLike, withLikeDefaults, withLikeState } from "@/lib/comment-likes";
+import { publishClipState, publishServerClipState } from "@/lib/clip-state";
 import { mergeServerComments, revealAfterSync } from "@/lib/comment-sync";
 import { commentImagePrepare, prepareImage, type PreparedImage } from "@/lib/image-prepare";
 import { createMutationTracker, type LiveChange } from "@/lib/live-sync";
 import { isRetryableCommentFailure } from "@/lib/media";
 import { nextRevealCount, removeSubtree, replyToggleLabel, restoreComments, subtreeIds, threadReplies, threadRootId, visibleComments } from "@/lib/comment-tree";
 import { useLiveSync } from "@/lib/use-live-sync";
+import { getViewerSeed } from "@/lib/viewer-seed";
 import { cn } from "@/lib/utils";
 import { formatCount } from "@/lib/video";
 
@@ -78,6 +80,18 @@ export function CommentSection({
   const { isSignedIn, userId } = useAuth();
   const [comments, setComments] = useState<Comment[]>([]);
   const [count, setCount] = useState(initialCount);
+  // Tell the rest of the page (the card in the feed behind this viewer, the count beside the heart) when the count changes.
+  // The first value came from the server just now: it is only shared when it differs from what the card showed. Every
+  // later change is this person's own comment or delete, or a sync, and is always shared. A section the router hides and
+  // shows again has the same count, so it shares nothing twice.
+  const sharedCount = useRef<number | null>(null);
+  useEffect(() => {
+    if (sharedCount.current === count) return;
+    const first = sharedCount.current === null;
+    sharedCount.current = count;
+    if (first) publishServerClipState(clipId, { commentsCount: count }, getViewerSeed(clipId));
+    else publishClipState(clipId, { commentsCount: count });
+  }, [clipId, count]);
   const [content, setContent] = useState("");
   const [replyTo, setReplyTo] = useState<string | null>(null);
   const [replyText, setReplyText] = useState("");

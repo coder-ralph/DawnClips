@@ -1,3 +1,4 @@
+import { getClipState } from "@/lib/clip-state";
 import type { ClipMoment, PostImage } from "@/types/clips";
 
 /**
@@ -60,6 +61,8 @@ const store = new Map<string, ViewerSeed>();
 
 export function seedViewer(input: SeedInput) {
   const photo = input.kind === "photo";
+  // The numbers this tab knows are newer than the props a card was built from (a like or comment made in the viewer).
+  const known = getClipState(input.id);
   const seed: ViewerSeed = {
     id: input.id,
     kind: photo ? "photo" : "video",
@@ -74,10 +77,10 @@ export function seedViewer(input: SeedInput) {
     createdAt: input.createdAt,
     heroTags: input.heroTags,
     moments: input.moments,
-    likesCount: input.likesCount,
-    commentsCount: input.commentsCount,
+    likesCount: known?.likesCount ?? input.likesCount,
+    commentsCount: known?.commentsCount ?? input.commentsCount,
     viewsCount: input.viewsCount,
-    liked: input.liked,
+    liked: known?.liked ?? input.liked,
     bookmarked: input.bookmarked,
     complete: typeof input.description === "string" && Array.isArray(input.heroTags) && typeof input.likesCount === "number" && typeof input.commentsCount === "number",
   };

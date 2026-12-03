@@ -138,6 +138,10 @@ The Comments tab on a profile lists the person's comments as quiet rows: a thumb
 
 1. Run `supabase/schema-phase23.sql` in the SQL editor **before** deploying this version. It only replaces the `profile_activity` function (the Comments tab part), so it is additive and safe to run again; no table or row changes. Who can see which comment is unchanged. The tab now loads the newest 100 comments (before, it loaded all of them).
 
+### Likes and comment counts stay in sync
+
+A feed card and the clip viewer opened over it show the same heart and counts. The page behind a viewer is kept mounted (Cache Components hides it instead of unmounting it), so the card used to keep the numbers it loaded with. `lib/clip-state.ts` is a small per-tab store: the like button, the comment section and the viewer write what they learn (a click, the server's answer, a fresh load) and the cards, the viewer's count and the viewer's opening placeholder read it. A clip nobody touched has no entry, so cards still follow their own data; a list loaded from the server refreshes any entry it contains; nothing is stored beyond the tab.
+
 ### Settings
 
 Settings has eight sections: Public profile, Sign-in & security, Blocked, restricted & muted, Appearance, Privacy, Playback and Notifications, plus Delete account. Preferences save automatically a moment after each change; the header shows "All changes saved". Settings and Sign out are in the **More** menu, not in the main navigation.

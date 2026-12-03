@@ -5,6 +5,7 @@ import { useId, useState } from "react";
 import { useToast } from "@/components/ui/toast";
 import { likeLabel } from "@/lib/a11y-labels";
 import { apiErrorMessage } from "@/lib/api-client";
+import { beginLike, endLike, isLikeInFlight, publishClipState, useClipLike } from "@/lib/clip-state";
 import { cn } from "@/lib/utils";
 import { formatCount } from "@/lib/video";
 
@@ -20,18 +21,20 @@ export function LikeButton({
   className?: string;
 }) {
   const toast = useToast();
-  const [state, setState] = useState({ liked, count });
-  const [pending, setPending] = useState(false);
+  // The like state lives in one place per tab (lib/clip-state.ts), so the card in the feed and the viewer open over it
+  // always show the same heart and count; `liked` and `count` are what the server said when this page loaded.
+  const state = useClipLike(clipId, liked, count);
   const [pop, setPop] = useState(false);
   const countId = useId();
 
   async function toggle() {
-    if (pending) return;
+    // One request at a time per clip, even when the feed card and the viewer are both on the page.
+    if (isLikeInFlight(clipId)) return;
     const next = !state.liked;
-    const previous = state;
-    setState({ liked: next, count: Math.max(0, state.count + (next ? 1 : -1)) });
+    const previous = { liked: state.liked, likesCount: state.count };
+    publishClipState(clipId, { liked: next, likesCount: Math.max(0, state.count + (next ? 1 : -1)) });
     setPop(next);
-    setPending(true);
+    beginLike(clipId);
     try {
       const response = await fetch(`/api/clips/${clipId}/like`, {
         method: "POST",
@@ -39,17 +42,17 @@ export function LikeButton({
         body: JSON.stringify({ desired: next }),
       });
       if (!response.ok) {
-        setState(previous);
+        publishClipState(clipId, previous);
         toast(await apiErrorMessage(response, "Could not update the like."), "error");
         return;
       }
       const body = (await response.json()) as { liked: boolean; likesCount: number };
-      setState({ liked: body.liked, count: body.likesCount });
+      publishClipState(clipId, { liked: body.liked, likesCount: body.likesCount });
     } catch {
-      setState(previous);
+      publishClipState(clipId, previous);
       toast("Could not update the like. Check your connection.", "error");
     } finally {
-      setPending(false);
+      endLike(clipId);
     }
   }
 

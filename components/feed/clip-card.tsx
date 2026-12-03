@@ -15,6 +15,7 @@ import { RelativeTime } from "@/components/ui/relative-time";
 import { ShareButton } from "@/components/ui/share-button";
 import { VideoPlayer, type PlayerController } from "@/components/video/video-player";
 import { tagLabel } from "@/lib/heroes";
+import { useClipComments } from "@/lib/clip-state";
 import { getCachedPlayback, warmVideo } from "@/lib/playback-cache";
 import { formatCount } from "@/lib/video";
 import type { FeedClip } from "@/types/clips";
@@ -75,6 +76,8 @@ export function ClipCard({
   });
   const [pinned, setPinned] = useState(Boolean(clip.pinnedAt));
   const [saved, setSaved] = useState(Boolean(clip.bookmarked));
+  // Comments posted or deleted in the viewer open over this card change this count too.
+  const commentsCount = useClipComments(clip.id, clip.commentsCount);
 
   useEffect(() => {
     const node = playerRef.current;
@@ -223,7 +226,7 @@ export function ClipCard({
             <SeededLink href={clipPath(clip, "#comments")} seed={clip} className="action-btn">
               <MessageCircle aria-hidden="true" className="h-[18px] w-[18px]" />
               <span className="sr-only">Comments</span>
-              <span>{formatCount(clip.commentsCount)}</span>
+              <span>{formatCount(commentsCount)}</span>
             </SeededLink>
             <ShareButton path={clipPath(clip)} compact />
           </div>

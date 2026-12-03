@@ -17,6 +17,7 @@ import { RelativeTime } from "@/components/ui/relative-time";
 import { ShareButton } from "@/components/ui/share-button";
 import { VideoPlayer, pauseAllPlayers, type PlayerController } from "@/components/video/video-player";
 import { imageFromParam } from "@/lib/carousel";
+import { publishServerClipState, useClipComments } from "@/lib/clip-state";
 import { clearMiniResume, closeMini, isMobileViewport, peekMiniResume, showMini } from "@/lib/mini-player";
 import type { Playback } from "@/lib/playback-cache";
 import { cn } from "@/lib/utils";
@@ -25,7 +26,7 @@ import type { ClipDetail, ClipMoment } from "@/types/clips";
 import { clipPath } from "@/lib/routes";
 import { LinkedText } from "@/components/ui/linked-text";
 import { enterViewer, expectViewer, step, upcoming, usePlaylist } from "@/lib/viewer-playlist";
-import { seedViewer, viewerIdFromPath } from "@/lib/viewer-seed";
+import { getViewerSeed, seedViewer, viewerIdFromPath } from "@/lib/viewer-seed";
 
 const roundButton =
   "flex h-10 w-10 items-center justify-center rounded-full bg-black/60 text-white backdrop-blur-sm transition duration-150 hover:bg-neutral-700/85 motion-safe:active:scale-95 focus-visible:outline-white";
@@ -44,6 +45,7 @@ const minimizeButton =
 export function ClipViewer({
   clip,
   liked,
+  likedKnown = true,
   saved: initialSaved,
   following,
   muted,
@@ -57,6 +59,8 @@ export function ClipViewer({
 }: {
   clip: ClipDetail;
   liked: boolean;
+  /** False when the server could not say whether the viewer likes this clip, so `liked` must not be taken as an answer. */
+  likedKnown?: boolean;
   saved: boolean;
   following: boolean;
   muted: boolean;
@@ -92,6 +96,18 @@ export function ClipViewer({
   const [saved, setSaved] = useState(initialSaved);
   const [pinned, setPinned] = useState(Boolean(clip.pinnedAt));
   const applyEdit = (patch: ClipPatch) => setText(patch);
+  const commentsCount = useClipComments(clip.id, clip.commentsCount);
+
+  // This page was just loaded from the server, so its like and count are the freshest this tab has. Share them with the
+  // card in the feed behind it, which may have been loaded long before (it is kept mounted while this viewer is open).
+  // Once per distinct answer: a viewer the router hides and shows again must not republish what it knew earlier.
+  const sharedState = useRef("");
+  useEffect(() => {
+    const signature = `${clip.id}:${likedKnown ? liked : "?"}:${clip.likesCount}`;
+    if (sharedState.current === signature) return;
+    sharedState.current = signature;
+    publishServerClipState(clip.id, { liked: likedKnown ? liked : undefined, likesCount: clip.likesCount }, getViewerSeed(clip.id));
+  }, [clip.id, liked, likedKnown, clip.likesCount]);
 
   const leave = useCallback(() => {
     if (mode === "modal") router.back();
@@ -358,7 +374,7 @@ export function ClipViewer({
               <button type="button" onClick={() => document.getElementById("comments")?.scrollIntoView({ behavior: "smooth" })} className="action-btn">
                 <MessageCircle aria-hidden="true" className="h-[18px] w-[18px]" />
                 <span className="sr-only">Comments</span>
-                <span>{formatCount(clip.commentsCount)}</span>
+                <span>{formatCount(commentsCount)}</span>
               </button>
               <ShareButton path={clipPath(clip)} compact />
             </div>
