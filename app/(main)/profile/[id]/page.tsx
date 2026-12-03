@@ -108,9 +108,9 @@ async function ProfileContent({
   const comments: ProfileComment[] =
     tab === "comments" && !isHidden
       ? await Promise.all(
-          parseProfileComments(rows).map(async ({ clipId, clipUserId, videoThumbnailUrl, cover, ...comment }) => ({
+          parseProfileComments(rows).map(async ({ clipUserId, videoThumbnailUrl, cover, ...comment }) => ({
             ...comment,
-            thumbnailUrl: cover ? ((await signPostCover(clipUserId, clipId, cover))?.url ?? null) : videoThumbnailUrl,
+            thumbnailUrl: cover ? ((await signPostCover(clipUserId, comment.clipId, cover))?.url ?? null) : videoThumbnailUrl,
           })),
         )
       : [];

@@ -12,6 +12,8 @@ export type MediaCover = { id: string; width: number; height: number; mime_type:
 /** A comment as the tab shows it. `thumbnailUrl` is added on the server (photo covers are private and signed per viewer). */
 export type ProfileComment = {
   id: string;
+  /** The post or clip the comment is on (its thumbnail falls back to the video's own first frame, which is looked up by this id). */
+  clipId: string;
   kind: "video" | "photo";
   /** Where "Jump to thread" and "Open full thread" go: the post or clip, at its comments. */
   href: string;
@@ -28,7 +30,6 @@ export type ProfileComment = {
 
 /** A parsed row before its thumbnail is signed. */
 export type ParsedComment = Omit<ProfileComment, "thumbnailUrl"> & {
-  clipId: string;
   clipUserId: string;
   videoThumbnailUrl: string | null;
   cover: MediaCover | null;

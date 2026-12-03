@@ -1,13 +1,13 @@
 "use client";
 
-import { Heart, Image as ImageIcon, MessageCircle, Play, X } from "lucide-react";
+import { Heart, MessageCircle, X } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { ClipThumb } from "@/components/feed/clip-thumb";
 import { Avatar } from "@/components/ui/avatar";
 import { buttonClasses } from "@/components/ui/button";
 import { LinkedText } from "@/components/ui/linked-text";
-import { LoadingImage } from "@/components/ui/loading-image";
 import { RelativeTime } from "@/components/ui/relative-time";
 import {
   commentCounts,
@@ -31,30 +31,15 @@ const emptyText: Record<CommentFilter, string> = {
 
 const noSubscription = () => () => undefined;
 
-/** The clip's thumbnail or the post's first photo, or a play / picture mark when there is none (or it will not load). */
+/**
+ * The same 16:9 thumbnail the feed grid and "More clips" use (components/feed/clip-thumb.tsx): the clip's poster, else its own
+ * first frame, or the post's first photo, with a play / picture mark while it loads or when there is nothing to show.
+ */
 function Thumb({ item, size }: { item: ProfileComment; size: "sm" | "md" }) {
-  const [failed, setFailed] = useState(false);
-  const box = size === "sm" ? "h-11 w-11" : "h-12 w-12";
+  const frame = size === "sm" ? "w-[72px] sm:w-20" : "w-28 sm:w-36";
   return (
-    <span className={cn("relative flex shrink-0 items-center justify-center overflow-hidden rounded-lg border bg-card", box)}>
-      {item.thumbnailUrl && !failed ? (
-        <LoadingImage
-          src={item.thumbnailUrl}
-          alt=""
-          loading="lazy"
-          decoding="async"
-          referrerPolicy="no-referrer"
-          spinnerLabel="Loading thumbnail"
-          onError={() => setFailed(true)}
-          className="h-full w-full object-cover"
-        />
-      ) : item.kind === "video" ? (
-        <span className="flex h-6 w-6 items-center justify-center rounded-full border border-white/20 bg-black/60 text-white">
-          <Play aria-hidden="true" className="h-3 w-3 translate-x-[0.5px] fill-current" />
-        </span>
-      ) : (
-        <ImageIcon aria-hidden="true" className="h-4 w-4 text-muted" />
-      )}
+    <span className={cn("block shrink-0 overflow-hidden rounded-lg border", frame)}>
+      <ClipThumb src={item.thumbnailUrl} clipId={item.clipId} photo={item.kind === "photo"} />
     </span>
   );
 }

@@ -119,6 +119,8 @@ test("rows from the database are read safely", () => {
   ]);
   assert.equal(rows.length, 2);
   assert.equal(rows[0].href, "/post/p1#comments");
+  assert.equal(rows[0].clipId, "p1", "the clip id stays on the item: the thumbnail may need it to look up the clip's poster");
+  assert.equal(rows[1].clipId, "v1");
   assert.equal(rows[0].likes, 3);
   assert.equal(rows[0].replies, 2);
   assert.deepEqual(rows[0].owner, { username: "maker", displayName: "Maker" });
@@ -153,7 +155,7 @@ test("the target line and the plural words", () => {
 test("the profile page hands the Comments tab to the new component and signs photo covers on the server", () => {
   const page = strip(read("app/(main)/profile/[id]/page.tsx"));
   assert.match(page, /<ProfileComments/);
-  assert.match(page, /signPostCover\(clipUserId, clipId, cover\)/);
+  assert.match(page, /signPostCover\(clipUserId, comment\.clipId, cover\)/);
   assert.match(page, /parseProfileComments\(rows\)/);
   // The privacy and empty states are untouched.
   assert.match(page, /isHidden \? <EmptyState icon=\{Lock\}/);
@@ -182,4 +184,19 @@ test("the Comments tab keeps its controls accessible and its rows free of nested
   assert.doesNotMatch(source, /bg-background-secondary|dark:|bg-\[#|text-\[#/);
   // The "Jump to thread" link only hides on devices that can hover, so a touch screen always has it.
   assert.match(source, /\[@media\(hover:hover\)\]:opacity-0/);
+});
+
+test("clip and post thumbnails are the shared 16:9 ClipThumb, in the rows and in the thread preview", () => {
+  const source = strip(read("components/profile/profile-comments.tsx"));
+  assert.match(source, /import \{ ClipThumb \} from "@\/components\/feed\/clip-thumb"/);
+  assert.match(source, /<ClipThumb src=\{item\.thumbnailUrl\} clipId=\{item\.clipId\} photo=\{item\.kind === "photo"\} \/>/);
+  // One thumbnail component for both places, the preview card's a little larger than the row's.
+  assert.equal([...source.matchAll(/<Thumb item=\{item\} size="(sm|md)" \/>/g)].map((match) => match[1]).sort().join(), "md,sm");
+  assert.doesNotMatch(source, /LoadingImage|h-11 w-11|h-12 w-12/, "no separate square thumbnail any more");
+  // A clip without a public poster looks up its own (poster or first frame), as in the feed and More clips.
+  const thumb = strip(read("components/feed/clip-thumb.tsx"));
+  assert.match(thumb, /\/api\/clips\/\$\{clipId\}\/playback/);
+  // A poster that will not load falls back instead of leaving a broken picture.
+  assert.match(thumb, /const needsFetch = !photo && \(!src \|\| posterBroken\) && Boolean\(clipId\)/);
+  assert.match(thumb, /onError=\{\(\) => setBrokenSrc\(image\)\}/);
 });

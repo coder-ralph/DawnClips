@@ -21,8 +21,12 @@ export function ClipThumb({ src, clipId, className, photo = false }: { src?: str
   const ref = useRef<HTMLDivElement>(null);
   const [source, setSource] = useState<Source | null>(null);
   const [failed, setFailed] = useState(false);
+  // The address of a poster that did not load (an expired or removed picture). It is not tried again: a video falls back to
+  // its own first frame, a photo post to the placeholder, instead of showing a broken picture.
+  const [brokenSrc, setBrokenSrc] = useState<string | null>(null);
+  const posterBroken = Boolean(src) && brokenSrc === src;
   // A photo post has no video to fetch a frame from: it shows its cover, or a photo placeholder.
-  const needsFetch = !photo && !src && Boolean(clipId);
+  const needsFetch = !photo && (!src || posterBroken) && Boolean(clipId);
 
   useEffect(() => {
     const node = ref.current;
@@ -57,13 +61,13 @@ export function ClipThumb({ src, clipId, className, photo = false }: { src?: str
     };
   }, [needsFetch, clipId]);
 
-  const image = src ?? source?.poster ?? null;
+  const image = posterBroken ? (source?.poster ?? null) : (src ?? source?.poster ?? null);
 
   return (
     <div ref={ref} className={cn("relative aspect-video overflow-hidden bg-card", className)}>
       {image ? (
         // eslint-disable-next-line @next/next/no-img-element
-        <img src={image} alt="" loading="lazy" decoding="async" className="h-full w-full object-cover" />
+        <img src={image} alt="" loading="lazy" decoding="async" onError={() => setBrokenSrc(image)} className="h-full w-full object-cover" />
       ) : source && !failed ? (
         <video
           src={`${source.url}#t=0.001`}
