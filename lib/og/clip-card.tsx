@@ -5,21 +5,29 @@ import { siteConfig } from "@/config/site";
 import { tagLabel } from "@/lib/heroes";
 import { loadAvatarDataUri } from "@/lib/og/avatar";
 import { BrandMark, Wordmark, brandIcon } from "@/lib/og/profile-card";
-import { loadThumbnailDataUri } from "@/lib/og/thumbnail";
+import { loadCardImageDataUri } from "@/lib/og/thumbnail";
 import { formatCount, formatDuration } from "@/lib/video";
 
 export const clipCardSize = { width: 1200, height: 630 };
 
 export type ClipCardData = {
+  /** "clip" gets a play button and the duration; "post" shows the cover photo, with a 1/N badge when it has several. */
+  kind: "clip" | "post";
   title: string;
   displayName: string;
   username: string;
   avatarUrl: string | null;
-  thumbnailUrl: string | null;
+  /** Picture URLs to try in order (a function is only called when the ones before it gave nothing). */
+  pictures: Array<string | null | undefined | (() => Promise<string | null>)>;
   heroTags: string[];
   duration: number | null;
+  /** Photos in a post (the card shows the first one). */
+  imageCount: number;
   viewsCount: number;
 };
+
+/** The framed picture. It is fetched at twice this size so it stays sharp when a platform scales the card down. */
+const frame = { width: 576, height: 324 };
 
 const cut = (text: string, max: number) => (text.length > max ? `${text.slice(0, max - 1).trimEnd()}…` : text);
 
@@ -30,13 +38,18 @@ function titleSize(title: string) {
   return 40;
 }
 
-const host = (() => {
-  try {
-    return new URL(siteConfig.url).host;
-  } catch {
-    return "dawnclips.vercel.app";
+async function loadFirstPicture(pictures: ClipCardData["pictures"]) {
+  for (const picture of pictures) {
+    try {
+      const url = typeof picture === "function" ? await picture() : picture;
+      const image = await loadCardImageDataUri(url, { width: frame.width * 2, height: frame.height * 2 });
+      if (image) return image;
+    } catch {
+      // Try the next source.
+    }
   }
-})();
+  return null;
+}
 
 async function plainCard() {
   try {
@@ -48,8 +61,8 @@ async function plainCard() {
 }
 
 /**
- * 1200x630 share card for a public clip: the poster in a framed player on the right, and on the left the
- * logo, the title, who posted it and the heroes. Important content stays about 56px from every edge because
+ * 1200x630 share card for a public clip or photo post: the poster (or the post's cover photo) in a frame on the right
+ * with the real view count under it, and on the left the logo, the title, who posted it and the tags. Important content stays about 56px from every edge because
  * Facebook and Messenger crop the top and bottom a little. Without a clip (private, unlisted, missing) it is
  * the plain DawnClips image, so nothing about a hidden clip leaks.
  */
@@ -59,7 +72,7 @@ export async function renderClipCard(card: ClipCardData | null) {
     if (plain) return plain;
   }
   const [thumbnail, avatar, icon] = await Promise.all([
-    loadThumbnailDataUri(card?.thumbnailUrl),
+    loadFirstPicture(card?.pictures ?? []),
     loadAvatarDataUri(card?.avatarUrl),
     brandIcon(),
   ]);
@@ -67,6 +80,8 @@ export async function renderClipCard(card: ClipCardData | null) {
   const initial = (card?.displayName ?? siteConfig.name).trim().charAt(0).toUpperCase() || "D";
   const tags = (card?.heroTags ?? []).slice(0, 3).map(tagLabel);
   const meta = card ? `${formatCount(card.viewsCount)} ${card.viewsCount === 1 ? "view" : "views"}` : "";
+  const isClip = card?.kind === "clip";
+  const imageBadge = card?.kind === "post" && card.imageCount > 1 ? `1/${card.imageCount}` : null;
 
   return new ImageResponse(
     (
@@ -92,7 +107,7 @@ export async function renderClipCard(card: ClipCardData | null) {
                 left: 0,
                 width: 1200,
                 height: 630,
-                background: "linear-gradient(90deg, rgba(7,5,26,0.97) 0%, rgba(7,5,26,0.92) 50%, rgba(18,8,40,0.80) 100%)",
+                background: "linear-gradient(90deg, rgba(7,5,26,0.98) 0%, rgba(7,5,26,0.95) 50%, rgba(18,8,40,0.84) 100%)",
               }}
             />
           </>
@@ -166,29 +181,43 @@ export async function renderClipCard(card: ClipCardData | null) {
               overflow: "hidden",
               background: "linear-gradient(135deg, #2a1450 0%, #4a1d5c 100%)",
               border: "3px solid rgba(255,255,255,0.22)",
-              boxShadow: "0 24px 70px rgba(0,0,0,0.6)",
             }}
           >
             {thumbnail ? (
               // eslint-disable-next-line @next/next/no-img-element
-              <img src={thumbnail} alt="" width={576} height={324} style={{ position: "absolute", top: 0, left: 0, width: 576, height: 324, objectFit: "cover" }} />
+              <img src={thumbnail} alt="" width={frame.width} height={frame.height} style={{ position: "absolute", top: 0, left: 0, width: frame.width, height: frame.height, objectFit: "cover" }} />
             ) : null}
             <div style={{ position: "absolute", top: 0, left: 0, width: 576, height: 324, background: "linear-gradient(180deg, rgba(0,0,0,0) 55%, rgba(0,0,0,0.55) 100%)" }} />
-            <div style={{ position: "absolute", top: 112, left: 242, display: "flex", alignItems: "center", justifyContent: "center", width: 92, height: 92, borderRadius: 46, background: "rgba(7,5,26,0.72)", border: "3px solid rgba(255,255,255,0.9)" }}>
-              <svg width="38" height="38" viewBox="0 0 24 24" style={{ marginLeft: 5 }}>
-                <path d="M6 3.5v17a1 1 0 0 0 1.5.86l14-8.5a1 1 0 0 0 0-1.72l-14-8.5A1 1 0 0 0 6 3.5z" fill="#ffffff" />
-              </svg>
-            </div>
-            {card?.duration ? (
+            {isClip ? (
+              <div style={{ position: "absolute", top: 112, left: 242, display: "flex", alignItems: "center", justifyContent: "center", width: 92, height: 92, borderRadius: 46, background: "rgba(7,5,26,0.72)", border: "3px solid rgba(255,255,255,0.9)" }}>
+                <svg width="38" height="38" viewBox="0 0 24 24" style={{ marginLeft: 5 }}>
+                  <path d="M6 3.5v17a1 1 0 0 0 1.5.86l14-8.5a1 1 0 0 0 0-1.72l-14-8.5A1 1 0 0 0 6 3.5z" fill="#ffffff" />
+                </svg>
+              </div>
+            ) : null}
+            {isClip && card?.duration ? (
               <div style={{ position: "absolute", right: 16, bottom: 14, display: "flex", padding: "4px 12px", borderRadius: 10, background: "rgba(7,5,26,0.82)", color: "#ffffff", fontSize: 22 }}>
                 {formatDuration(card.duration)}
               </div>
             ) : null}
+            {imageBadge ? (
+              <div style={{ position: "absolute", right: 16, top: 16, display: "flex", padding: "4px 14px", borderRadius: 999, background: "rgba(7,5,26,0.82)", color: "#ffffff", fontSize: 22 }}>
+                {imageBadge}
+              </div>
+            ) : null}
           </div>
-          <div style={{ display: "flex", justifyContent: "space-between", width: 576, marginTop: 22, fontSize: 22, color: "#a5a3c4" }}>
-            <div style={{ display: "flex" }}>{card ? meta : siteConfig.description}</div>
-            <div style={{ display: "flex", color: "#f3c776" }}>{host}</div>
-          </div>
+          {/* Only clips show a view count; a post's card has nothing under the frame. */}
+          {!card || isClip ? (
+            <div style={{ display: "flex", alignItems: "center", width: 576, marginTop: 22, fontSize: 22, color: "#a5a3c4" }}>
+              {card ? (
+                <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="#a5a3c4" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" style={{ marginRight: 10 }}>
+                  <path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z" />
+                  <circle cx="12" cy="12" r="3" />
+                </svg>
+              ) : null}
+              <div style={{ display: "flex" }}>{card ? meta : siteConfig.description}</div>
+            </div>
+          ) : null}
         </div>
       </div>
     ),

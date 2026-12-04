@@ -142,6 +142,12 @@ The Comments tab on a profile lists the person's comments as quiet rows: a 16:9 
 
 A feed card and the clip viewer opened over it show the same heart and counts. The page behind a viewer is kept mounted (Cache Components hides it instead of unmounting it), so the card used to keep the numbers it loaded with. `lib/clip-state.ts` is a small per-tab store: the like button, the comment section and the viewer write what they learn (a click, the server's answer, a fresh load) and the cards, the viewer's count and the viewer's opening placeholder read it. A clip nobody touched has no entry, so cards still follow their own data; a list loaded from the server refreshes any entry it contains; nothing is stored beyond the tab.
 
+### Link-preview (Open Graph) cards for clips and posts
+
+`/clip/[id]` and `/post/[id]` share one 1200×630 card (`lib/og/clip-card.tsx`, rendered by `opengraph-image.tsx`). It shows the real picture in the frame: a clip's poster (with a play button and its duration), or a post's cover, the first photo (with a `1/N` badge when the post has several photos, and no play button). Under a clip's frame it shows the real `views_count` with an eye icon; a post's card shows no view count; the site address is not drawn on the card. The author, title and tags stay on the left. Private, unlisted and missing clips still get the plain `public/og.png`, so nothing about them leaks.
+
+The bucket is private and post photos are WebP, which the card renderer cannot draw. `lib/og/thumbnail.ts` therefore downloads the picture (only from `R2_PUBLIC_URL`'s host or the account's R2 endpoint, which is where signed URLs point, with no redirects and a size cap), crops it to the frame and re-encodes it as JPEG with `sharp`. If the poster cannot be read at its public URL, the card falls back to a signed URL for the clip's own poster; if nothing can be read, the frame stays the purple placeholder. Chat apps and social networks cache the card for a while; re-share the link or use the platform's debugger to refresh it.
+
 ### Settings
 
 Settings has eight sections: Public profile, Sign-in & security, Blocked, restricted & muted, Appearance, Privacy, Playback and Notifications, plus Delete account. Preferences save automatically a moment after each change; the header shows "All changes saved". Settings and Sign out are in the **More** menu, not in the main navigation.
