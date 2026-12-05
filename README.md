@@ -124,6 +124,12 @@ Photo posts: drag a photo to reorder (mouse, or touch and hold a moment, then dr
 
 1. Run `supabase/schema-phase21.sql` in the SQL editor **before** deploying this version (the new code calls its functions). It is additive and safe to run again: one table (`content_mentions`, server only), the two new notification types, the mention functions, and new versions of `add_comment`, `add_comment_with_media`, `edit_comment`, `edit_clip` and the notification list, count and push-claim functions.
 
+### Zooming photos in the post viewer
+
+The post viewer (`PhotoCarousel` with `variant="fill"`) zooms the photo that is showing; feed cards do not. On a computer (`md` and wider) two floating buttons sit in the bottom right corner of the photo, **Zoom in** and **Zoom out** (disabled at the limits; each press is 1.5x, up to 5x, and zooming out lands exactly on 1x). The same keys work: **+**, **-** and **0** (reset). Drag a zoomed photo with the mouse to move it, double click to zoom to 2.5x on the spot and again to go back; a trackpad pinch (or ctrl + wheel) zooms, and the wheel moves a zoomed photo. On a touch screen the buttons are hidden (`hidden md:flex`) so nothing covers the photo: pinch with two fingers, double tap to zoom in and out, drag with one finger once zoomed. The photo can be moved until its edge meets the edge of the frame, never further. Moving to another photo (arrows, keys, swipe) starts it unzoomed.
+
+`touch-action` is dynamic, not fixed: while the photo is not zoomed it is `pan-x pan-y` (the carousel's own swipe between photos still works, and the pinch comes to the viewer instead of zooming the whole page); once zoomed it is `none`, so a one-finger drag moves the photo instead of the carousel. The math is in `lib/image-zoom.ts` (pure, tested), the gestures and buttons in `components/post/zoom-pane.tsx`. The photo stage is black in both themes, so the buttons use the same dark discs as the viewer's close button.
+
 ### Tags keep the capitalization you type
 
 A tag is saved and shown exactly as typed: `MLBBMemories`, `MANIAC`, `fanart` and `LateNightGrind` stay as they are, and `DawnClipsUpdate` is not split into "Dawnclips Update". Tags can be one word or several words (letters, numbers, spaces and hyphens, 1 to 40 characters, up to 5 per post). Nothing is added, removed or re-cased on the way in.

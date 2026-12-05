@@ -2,6 +2,7 @@
 
 import { ChevronLeft, ChevronRight, ImageOff } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { useImageZoom, ZoomControls, ZoomPane } from "@/components/post/zoom-pane";
 import { LoadingImage } from "@/components/ui/loading-image";
 import { carouselRatio, shouldLoadImage, widenRange } from "@/lib/carousel";
 import { cn } from "@/lib/utils";
@@ -19,6 +20,8 @@ const arrowClass =
  * and the position counter drive the same scroller.
  *
  * `inline` sizes the frame to the current image (feed cards); `fill` fills the box it is placed in (the post viewer).
+ * Only the viewer zooms: Zoom in / Zoom out buttons from `md` up, pinch and double tap on a touch screen, drag to move a
+ * zoomed photo (see `ZoomPane`). Moving to another photo starts it unzoomed.
  *
  * The previous / next buttons are on screen for a mouse (brighter under the pointer) and for keyboard focus. On a touch
  * screen they stay out of the way: swiping is the gesture there, and the counter and dots show where you are.
@@ -157,6 +160,26 @@ export function PhotoCarousel({
 
   const current = images[Math.min(index, count - 1)];
   const ratio = current ? carouselRatio(current.width, current.height) : 1;
+  const zoom = useImageZoom(index, current);
+  const currentFailed = !current || Boolean(failed[current.url]);
+
+  // + / - / 0 zoom the photo in the post viewer, with the same guards as the arrow keys above.
+  const { zoomIn, zoomOut, reset: resetZoom } = zoom;
+  useEffect(() => {
+    if (variant !== "fill") return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey) return;
+      const action = event.key === "+" || event.key === "=" ? zoomIn : event.key === "-" || event.key === "_" ? zoomOut : event.key === "0" ? resetZoom : null;
+      if (!action) return;
+      const el = event.target instanceof HTMLElement ? event.target : null;
+      if (el?.closest("input, textarea, select, [contenteditable=''], [contenteditable='true'], [role='menu'], [role='slider']")) return;
+      if (document.querySelector('[role="menu"], dialog[open]')) return;
+      event.preventDefault();
+      action();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [variant, zoomIn, zoomOut, resetZoom]);
 
   return (
     <div
@@ -215,6 +238,7 @@ export function PhotoCarousel({
             // Too far away to download yet; it is loaded when the carousel gets within `loadAhead` of it.
             <span aria-hidden="true" className="block h-full w-full" />
           );
+          const content = wrapImage && !failed[image.url] ? wrapImage(picture, position) : picture;
           return (
             <div
               key={image.id}
@@ -223,11 +247,19 @@ export function PhotoCarousel({
               aria-label={`${position + 1} of ${count}`}
               className="flex h-full w-full shrink-0 snap-center snap-always items-center justify-center bg-black/5 dark:bg-white/5"
             >
-              {wrapImage && !failed[image.url] ? wrapImage(picture, position) : picture}
+              {variant === "fill" ? (
+                <ZoomPane zoom={zoom} active={position === index && !failed[image.url]}>
+                  {content}
+                </ZoomPane>
+              ) : (
+                content
+              )}
             </div>
           );
         })}
       </div>
+
+      {variant === "fill" ? <ZoomControls zoom={zoom} disabled={currentFailed} /> : null}
 
       {count > 1 ? (
         <>
