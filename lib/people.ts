@@ -1,5 +1,7 @@
 import "server-only";
+import { auth } from "@clerk/nextjs/server";
 import { callSocial } from "@/lib/social";
+import { mapSuggestedProfiles, suggestionCount, type SuggestedProfile } from "@/lib/suggestions";
 import type { PeoplePage, PersonRow, ProfilePeopleKind, RelationshipListKind } from "@/lib/relationships";
 
 const pageSize = 30;
@@ -82,4 +84,30 @@ export async function fetchRelationshipProfiles(kind: RelationshipListKind, curs
   });
   if (!result.ok) return result;
   return { ok: true, page: mapPage(result.data, false) };
+}
+
+/**
+ * People the signed-in person may want to follow: four for the "Players to follow" section of the Home and Explore rails,
+ * up to 30 for /explore/players. Says whether the lookup worked, so the page can tell "nobody to suggest" from "could not
+ * load". A signed-out visitor gets an empty list.
+ */
+export async function loadSuggestedProfiles(limit = suggestionCount): Promise<{ ok: true; people: SuggestedProfile[] } | { ok: false }> {
+  try {
+    const { isAuthenticated } = await auth();
+    if (!isAuthenticated) return { ok: true, people: [] };
+  } catch {
+    return { ok: false };
+  }
+  const result = await callSocial<unknown>("suggest_profiles", { page_limit: limit });
+  if (!result.ok) return { ok: false };
+  return { ok: true, people: mapSuggestedProfiles(result.data).slice(0, limit) };
+}
+
+/**
+ * The rail's version: never throws, and if the lookup fails (for example the database function has not been installed
+ * yet) the section is simply left out and the rest of the rail still shows.
+ */
+export async function fetchSuggestedProfiles(limit = suggestionCount): Promise<SuggestedProfile[]> {
+  const result = await loadSuggestedProfiles(limit);
+  return result.ok ? result.people : [];
 }
