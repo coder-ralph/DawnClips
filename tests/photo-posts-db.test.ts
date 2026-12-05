@@ -132,7 +132,7 @@ const feed = async (db: Db, who: User | null, name = "latest", limit = 8) =>
   rpc<{ clips: FeedClip[]; next_cursor: { created_at: string; id: string; score: number } | null }>(db, who, "list_feed($1, null, null, null, $2)", [name, limit]);
 const feedIds = async (db: Db, who: User | null) => (await feed(db, who)).clips.map((clip) => clip.id);
 
-test("phase 15 to 18 are part of schema.sql, phase 22 is the end of it, and all can be run again without changing data", async (t) => {
+test("phase 15 to 23 are part of schema.sql, and all can be run again without changing data", async (t) => {
   const schema = readFileSync(schemaUrl, "utf8");
   const phase = readFileSync(phase15Url, "utf8");
   const phase16 = readFileSync(phase16Url, "utf8");
@@ -145,7 +145,7 @@ test("phase 15 to 18 are part of schema.sql, phase 22 is the end of it, and all 
   assert.ok(schema.includes(phase18.trimEnd()), "schema.sql must contain schema-phase18.sql as written");
   assert.ok(schema.includes(phase19.trimEnd()), "schema.sql must contain schema-phase19.sql as written");
   assert.ok(schema.includes(readFileSync(phase22Url, "utf8").trimEnd()), "schema.sql must contain schema-phase22.sql as written");
-  assert.ok(schema.trimEnd().endsWith(readFileSync(phase23Url, "utf8").trimEnd()), "schema.sql must end with schema-phase23.sql");
+  assert.ok(schema.includes(readFileSync(phase23Url, "utf8").trimEnd()), "schema.sql must contain schema-phase23.sql as written");
   assert.ok(schema.indexOf(phase.trimEnd()) < schema.indexOf(phase16.trimEnd()), "phase 16 comes after phase 15");
   assert.ok(schema.indexOf(phase16.trimEnd()) < schema.lastIndexOf(phase17.trimEnd()), "phase 17 comes after phase 16");
   assert.ok(schema.lastIndexOf(phase17.trimEnd()) < schema.lastIndexOf(phase18.trimEnd()), "phase 18 comes after phase 17");

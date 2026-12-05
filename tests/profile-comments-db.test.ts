@@ -119,10 +119,10 @@ type Row = {
 };
 const commentsOf = (db: Db, viewer: User | null, person: User) => rpc<Row[]>(db, viewer, "profile_activity($1::uuid, 'comments', 12)", [person.id]);
 
-test("phase 23 is the end of schema.sql and changes only profile_activity", () => {
+test("phase 23 is part of schema.sql and changes only profile_activity", () => {
   const schema = readFileSync(schemaUrl, "utf8");
   const phase = readFileSync(phase23Url, "utf8");
-  assert.ok(schema.trimEnd().endsWith(phase.trimEnd()), "schema.sql must end with schema-phase23.sql as written");
+  assert.ok(schema.includes(phase.trimEnd()), "schema.sql must contain schema-phase23.sql as written");
   const names = [...phase.matchAll(/create or replace function public\.(\w+)/g)].map((match) => match[1]);
   assert.deepEqual(names, ["profile_activity"]);
   assert.doesNotMatch(phase, /drop table|drop column|truncate|delete from|alter table|create table/i);

@@ -51,7 +51,7 @@ Then, in the Clerk Dashboard:
 2. Open Authentication → Sign In / Providers → Add provider → Clerk, and paste the Clerk domain.
 3. Copy the project URL and the publishable/anon key into `.env.local`.
 4. Copy the service-role key into `SUPABASE_SERVICE_ROLE_KEY`. Never expose it to the browser.
-5. Run `schema.sql` in the SQL editor. If an older schema is already applied, run the `schema-phaseN.sql` files after the one you last applied, in order (the newest is `schema-phase23.sql`).
+5. Run `schema.sql` in the SQL editor. If an older schema is already applied, run the `schema-phaseN.sql` files after the one you last applied, in order (the newest is `schema-phase24.sql`).
 
 The SQL editor runs as the table owner and bypasses RLS. It does not prove the policies. Test as the Authenticated role.
 
@@ -153,6 +153,18 @@ A feed card and the clip viewer opened over it show the same heart and counts. T
 `/clip/[id]` and `/post/[id]` share one 1200×630 card (`lib/og/clip-card.tsx`, rendered by `opengraph-image.tsx`). It shows the real picture in the frame: a clip's poster (with a play button and its duration), or a post's cover, the first photo (with a `1/N` badge when the post has several photos, and no play button). Under a clip's frame it shows the real `views_count` with an eye icon; a post's card shows no view count; the site address is not drawn on the card. The author, title and tags stay on the left. Private, unlisted and missing clips still get the plain `public/og.png`, so nothing about them leaks.
 
 The bucket is private and post photos are WebP, which the card renderer cannot draw. `lib/og/thumbnail.ts` therefore downloads the picture (only from `R2_PUBLIC_URL`'s host or the account's R2 endpoint, which is where signed URLs point, with no redirects and a size cap), crops it to the frame and re-encodes it as JPEG with `sharp`. If the poster cannot be read at its public URL, the card falls back to a signed URL for the clip's own poster; if nothing can be read, the frame stays the purple placeholder. Chat apps and social networks cache the card for a while; re-share the link or use the platform's debugger to refresh it.
+
+### Players to follow and Discover players
+
+Below **Popular creators** (and above the disclaimer) the right rail of Home and Explore has **Players to follow**: up to four people with avatar, name and @handle (both link to the profile), a small label (**New to DawnClips**, **Follows you**, **Followed by <name>** or **Suggested for you**) and a Follow button that flips to **Following** at once and is rolled back with a message if the request fails. **See all** (top right of the section) opens **Discover players** at `/explore/players`: the same list, up to 30 people, in the same rows. Both pages use the same rail component and the same database function, so the rail shows the first four of that list.
+
+Hovering a name or avatar in **Popular creators**, **Players to follow** and **Discover players** opens the same profile hover card as on clips (mouse only; touch and keyboard just follow the link). The Follow button sits next to the link, not inside it, and shares its state with the hover card and every other follow button.
+
+"Popular creators" only counts clips from the last 7 days, so before this a new account with nothing published could only be found by search, a mention or a direct link; players to follow include accounts with no posts.
+
+1. Run `supabase/schema-phase24.sql` in the SQL editor **before** deploying this version (the rail and the page call its `suggest_profiles` function). It is additive and safe to run again: one read-only function, no table or row changes. **If you ran an earlier copy of this file, run it again**: it raises the function's limit from 8 to 30, which Discover players needs (with the old copy the page would stop at 8 people). Until it is run the rail section is left out and the rest of the rail works as before; the page shows "Could not load players".
+
+The function leaves out the signed-in person, everyone they already follow, deleted and being-deleted accounts, anyone blocked in either direction, and anyone they muted or restricted; it only returns what a public profile already shows (name, username, avatar). Order: people who follow you, then people followed by people you follow, then accounts that joined in the last 14 days, then accounts with something public; ties rotate daily, so the list is stable for a day. The candidate pool is bounded (the 100 newest accounts, up to 100 of your followers and up to 200 people your follows follow), so the cost does not grow with the number of accounts. Signed-out visitors see no rail section, and `/explore/players` asks them to log in (Follow needs an account). The page is `noindex`.
 
 ### Settings
 
