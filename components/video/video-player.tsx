@@ -1,6 +1,6 @@
 "use client";
 
-import { ChevronDown, ChevronUp, Loader2, Maximize, Minimize, Pause, Play, Volume1, Volume2, VolumeX } from "lucide-react";
+import { ChevronDown, ChevronUp, Loader2, Maximize, Minimize, Pause, Play, SkipBack, SkipForward, Volume1, Volume2, VolumeX } from "lucide-react";
 import { useEffect, useImperativeHandle, useRef, useState, useSyncExternalStore } from "react";
 import { ControlTooltip } from "@/components/ui/control-tooltip";
 import { MediaSpinner } from "@/components/ui/media-spinner";
@@ -8,7 +8,18 @@ import { audioLabel, playLabel } from "@/lib/a11y-labels";
 import { forgetPlayback, fetchPlayback, getCachedPlayback, rememberPlayback, type Playback } from "@/lib/playback-cache";
 import { closeMini, pauseMini } from "@/lib/mini-player";
 import { isEditableTarget, playerShortcut } from "@/lib/player-keys";
-import { getSessionSound, requestFullscreenResume, setSessionSound, takeFullscreenResume, useAutoplayNext, useMutedPreference } from "@/lib/player-prefs";
+import {
+  fullscreenResumeWasLandscape,
+  getSessionSound,
+  orientationHeld,
+  releaseOrientationHold,
+  requestFullscreenResume,
+  setSessionSound,
+  takeFullscreenResume,
+  useAutoplayNext,
+  useMutedPreference,
+} from "@/lib/player-prefs";
+import { isRepeatTap, surfaceTap, wantsLandscape } from "@/lib/player-touch";
 import { useDelayedFlag } from "@/lib/use-delayed";
 import { formatDuration } from "@/lib/video";
 import { cn } from "@/lib/utils";
@@ -112,7 +123,14 @@ const phoneOnly = "max-md:hidden [@media(orientation:landscape)_and_(max-height:
 /** The opposite: shown on a phone only (a window below `md`, or a phone turned sideways), hidden on anything wider. */
 const phoneSpeaker = "flex md:hidden [@media(orientation:landscape)_and_(max-height:500px)_and_(pointer:coarse)]:flex";
 
+/** The same phone test for the viewer's centre cluster (Previous, Play / Pause, Next): phones only, like the speaker. */
+const phoneControls = "flex md:hidden [@media(orientation:landscape)_and_(max-height:500px)_and_(pointer:coarse)]:flex";
+
+/** The round buttons over the picture: a light veil (black at 40 to 45%), no blur, so the picture shows through like YouTube's. */
+const veilButton = "rounded-full bg-black/40 text-white transition-colors hover:bg-black/60 active:bg-black/60 focus-visible:outline-white";
+
 type FullscreenVideo = HTMLVideoElement & { webkitEnterFullscreen?: () => void };
+type VideoWithFrames = HTMLVideoElement & { requestVideoFrameCallback?: (callback: () => void) => number };
 
 const subscribeNothing = () => () => undefined;
 /** Full screen is offered where the browser has it: the Fullscreen API, or the native player on an iPhone. */
@@ -124,7 +142,7 @@ const controlText = "font-sans text-white [text-shadow:0_1px_2px_rgb(0_0_0/0.65)
 
 /** The up / down arrows (TikTok style): a stacked pair at the right edge of the picture. */
 const arrowButton =
-  "flex h-9 w-9 items-center justify-center sm:h-11 sm:w-11 rounded-full bg-black/55 text-white backdrop-blur-sm transition-opacity hover:bg-black/75 focus-visible:outline-white disabled:cursor-default disabled:hover:bg-black/55";
+  "flex h-9 w-9 items-center justify-center sm:h-11 sm:w-11 rounded-full bg-black/40 text-white transition-opacity hover:bg-black/60 focus-visible:outline-white disabled:cursor-default disabled:hover:bg-black/40";
 
 /**
  * Where the arrows lead: up is the previous video, down is the next one. A missing handler shows that arrow dimmed and
@@ -235,6 +253,18 @@ export function VideoPlayer({
   const activeRef = useRef(active);
   const aliveRef = useRef(true);
   const pausedWhileHidden = useRef(false);
+  // The visitor wants this video playing. The browser pausing it while full screen opens or closes does not change that.
+  const intentPlaying = useRef(false);
+  const pauseSnapshot = useRef({ at: 0, intent: false });
+  const transitionUntil = useRef(0);
+  const fullscreenOn = useRef(false);
+  const landscapeCarry = useRef(false);
+  // True while this player has the phone locked sideways (the orientation type itself changes a moment later).
+  const landscapeLocked = useRef(false);
+  // What the last press was (touch or mouse) and whether the controls were showing when it started.
+  const tapInfo = useRef<{ type: string; visible: boolean } | null>(null);
+  const controlsVisibleRef = useRef(false);
+  const lastButtonTap = useRef(0);
   // A URL that failed once is re-requested from the API (signed at the exact current time) before giving up.
   const retried = useRef(false);
   const needFresh = useRef(false);
@@ -288,6 +318,7 @@ export function VideoPlayer({
 
   /** Pauses this player (scrolled away). Sound is a session setting, so nothing is muted here. */
   function pauseNow() {
+    intentPlaying.current = false;
     videoRef.current?.pause();
     setMenu(null);
     flushWatch();
@@ -297,6 +328,7 @@ export function VideoPlayer({
   useEffect(() => {
     activeRef.current = active;
     if (!active) {
+      intentPlaying.current = false;
       videoRef.current?.pause();
       flushWatch();
     }
@@ -471,6 +503,13 @@ export function VideoPlayer({
     };
   }, [menu]);
 
+  /** Hides the controls at once (a touch on the picture while they are showing). */
+  function hideControls() {
+    window.clearTimeout(hideTimer.current);
+    setRecent(false);
+    setMenu(null);
+  }
+
   function poke() {
     setRecent(true);
     window.clearTimeout(hideTimer.current);
@@ -582,9 +621,24 @@ export function VideoPlayer({
     }
   }
 
+  /** Play or pause by what the element is doing, not by React's copy of it (which can lag behind a full screen change). */
   function toggle() {
-    if (playing) videoRef.current?.pause();
-    else void play(true);
+    const video = videoRef.current;
+    if (video && !video.paused && !video.ended) {
+      intentPlaying.current = false;
+      video.pause();
+    } else {
+      void play(true);
+    }
+  }
+
+  /** The centre Play / Pause button of the phone cluster: one press, one change, even if the touch arrives twice. */
+  function buttonToggle() {
+    const now = performance.now();
+    if (isRepeatTap(lastButtonTap.current, now)) return;
+    lastButtonTap.current = now;
+    poke();
+    toggle();
   }
 
   /** Mutes or unmutes. Only the sound changes: the volume slider is not opened. The choice sticks for the visit. */
@@ -622,6 +676,7 @@ export function VideoPlayer({
   async function toggleFullscreen() {
     const node = containerRef.current;
     if (!node) return;
+    transitionUntil.current = performance.now() + 1200;
     try {
       if (document.fullscreenElement === node) await document.exitFullscreen();
       else if (document.fullscreenEnabled && node.requestFullscreen) await node.requestFullscreen({ navigationUI: "hide" });
@@ -634,7 +689,11 @@ export function VideoPlayer({
   /** Previous / Next. From full screen, the next player is asked to carry on in full screen (see player-prefs). */
   function navigate(go?: () => void) {
     if (!go) return;
-    if (document.fullscreenElement === containerRef.current) requestFullscreenResume();
+    if (document.fullscreenElement === containerRef.current) {
+      // Sideways stays sideways: the next player turns the phone again as it enters full screen.
+      const type = typeof screen === "undefined" ? "" : (screen.orientation?.type ?? "");
+      requestFullscreenResume(Date.now(), landscapeLocked.current || type.startsWith("landscape"));
+    }
     go();
   }
 
@@ -644,7 +703,13 @@ export function VideoPlayer({
       onOpen(videoRef.current?.currentTime ?? 0);
       return;
     }
-    toggle();
+    const tap = tapInfo.current;
+    tapInfo.current = null;
+    const video = videoRef.current;
+    const action = surfaceTap({ pointerType: tap?.type, controlsVisible: tap?.visible ?? true, playing: Boolean(video && !video.paused && !video.ended) });
+    if (action === "toggle") toggle();
+    else if (action === "reveal") poke();
+    else if (action === "hide") hideControls();
   }
 
   useImperativeHandle(controllerRef, () => ({
@@ -689,6 +754,7 @@ export function VideoPlayer({
         rate: video.playbackRate,
       };
       // The mini player carries on from this second: two copies must never play at once. Nothing is rewound.
+      intentPlaying.current = false;
       video.pause();
       setMenu(null);
       flushWatch();
@@ -697,6 +763,7 @@ export function VideoPlayer({
     /** Pause and rewind (used when the viewer is closed). */
     stop() {
       const video = videoRef.current;
+      intentPlaying.current = false;
       if (video) {
         video.pause();
         if (video.readyState >= 1) video.currentTime = 0;
@@ -723,29 +790,131 @@ export function VideoPlayer({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [active, autoplay, clipId]);
 
-  // Full screen follows the browser: Esc and the system back gesture leave it too. A landscape clip turns a phone
-  // sideways while it is full screen, where the browser allows that (Android Chrome); other browsers ignore the request.
+  // Full screen follows the browser: Esc and the system back gesture leave it too. A landscape clip turns a phone sideways while
+  // it is full screen, where the browser allows that (Android Chrome); other browsers ignore the request.
+  //
+  // Each player only reacts to its own change (several viewers can be mounted, the ones behind hidden), so a hidden player
+  // leaving full screen can not unlock the orientation of the one that just entered it.
+  //
+  // Entering or leaving full screen moves the element in the page, and some phones (Chrome on Android, the native player on
+  // an iPhone) pause the video or stop painting its frames while the audio carries on. So after a change this player settles:
+  // the screen shows what the element is really doing, a video the browser paused (and the visitor did not) plays again, and a
+  // picture that does not move gets a nudge.
   useEffect(() => {
     const node = containerRef.current;
+    const video = videoRef.current as VideoWithFrames | null;
+    if (!node || !video) return;
     const orientation = typeof screen === "undefined" ? undefined : (screen.orientation as (ScreenOrientation & { lock?: (type: string) => Promise<void> }) | undefined);
-    const onChange = () => {
-      const on = document.fullscreenElement === node;
-      setFullscreen(on);
+    const timers = new Set<number>();
+    const later = (fn: () => void, ms: number) => {
+      const id = window.setTimeout(() => {
+        timers.delete(id);
+        fn();
+      }, ms);
+      timers.add(id);
+    };
+
+    const applyOrientation = (on: boolean) => {
       try {
-        if (!on) orientation?.unlock?.();
-        else if (videoRef.current && videoRef.current.videoWidth > videoRef.current.videoHeight) void orientation?.lock?.("landscape").catch(() => undefined);
+        if (!on) {
+          // Next / Previous leaves full screen for a moment and the next player enters it again: keep the phone sideways.
+          if (!orientationHeld()) {
+            landscapeLocked.current = false;
+            orientation?.unlock?.();
+          }
+          return;
+        }
+        if (wantsLandscape({ videoWidth: video.videoWidth, videoHeight: video.videoHeight, carryOn: landscapeCarry.current })) {
+          landscapeLocked.current = true;
+          void orientation?.lock?.("landscape").catch(() => undefined);
+        } else {
+          landscapeLocked.current = false;
+          orientation?.unlock?.();
+        }
       } catch {
         // Orientation lock is optional.
       }
     };
+
+    const repaint = () => {
+      video.style.transform = "translateZ(0)";
+      requestAnimationFrame(() => requestAnimationFrame(() => video.style.removeProperty("transform")));
+    };
+
+    const settle = () => {
+      if (!aliveRef.current || node.getClientRects().length === 0) return;
+      const running = !video.paused && !video.ended;
+      setPlaying(running);
+      if (!running) {
+        if (intentPlaying.current && !video.ended && document.visibilityState === "visible") {
+          // The browser paused it on the way through full screen and nobody asked for that: carry on.
+          void video.play().catch(() => undefined);
+        }
+        return;
+      }
+      repaint();
+      if (typeof video.requestVideoFrameCallback !== "function") return;
+      let painted = false;
+      video.requestVideoFrameCallback(() => {
+        painted = true;
+      });
+      later(() => {
+        if (painted || video.paused || video.ended || !aliveRef.current) return;
+        // The sound plays but no frame came: seeking to where it is asks the decoder for the picture again.
+        try {
+          video.currentTime = video.currentTime;
+        } catch {
+          // A video that cannot seek just stays as it is.
+        }
+      }, 900);
+    };
+
+    const begin = () => {
+      const now = performance.now();
+      transitionUntil.current = now + 1200;
+      // A pause that arrived just before the change was the browser's (the visitor's own Pause clears the wish first).
+      if (now - pauseSnapshot.current.at < 400 && pauseSnapshot.current.intent) intentPlaying.current = true;
+      later(settle, 120);
+      later(settle, 600);
+      later(settle, 1500);
+    };
+
+    const onChange = () => {
+      const on = document.fullscreenElement === node;
+      if (on === fullscreenOn.current) return;
+      fullscreenOn.current = on;
+      setFullscreen(on);
+      begin();
+      applyOrientation(on);
+      if (on) releaseOrientationHold();
+    };
+    // An iPhone plays full screen in its own player: the same settling when it opens and closes.
+    const onNativeChange = () => begin();
+    // The clip's real size arrives after it opened: a portrait clip in a sideways phone turns it back, a wide one turns it.
+    const onMetadata = () => {
+      if (fullscreenOn.current) applyOrientation(true);
+    };
+
     document.addEventListener("fullscreenchange", onChange);
-    return () => document.removeEventListener("fullscreenchange", onChange);
+    video.addEventListener("webkitbeginfullscreen", onNativeChange);
+    video.addEventListener("webkitendfullscreen", onNativeChange);
+    video.addEventListener("loadedmetadata", onMetadata);
+    return () => {
+      document.removeEventListener("fullscreenchange", onChange);
+      video.removeEventListener("webkitbeginfullscreen", onNativeChange);
+      video.removeEventListener("webkitendfullscreen", onNativeChange);
+      video.removeEventListener("loadedmetadata", onMetadata);
+      timers.forEach((id) => window.clearTimeout(id));
+      timers.clear();
+    };
   }, []);
 
   // Coming from Next / Previous while full screen: carry on in full screen.
   useEffect(() => {
     const node = containerRef.current;
+    const landscape = fullscreenResumeWasLandscape();
     if (!viewer || !node || !takeFullscreenResume()) return;
+    landscapeCarry.current = landscape;
     void (async () => {
       try {
         // The previous clip's player stays mounted but hidden and would stay on the full screen stack, so one press of
@@ -753,7 +922,13 @@ export function VideoPlayer({
         if (document.fullscreenElement && document.fullscreenElement !== node) await document.exitFullscreen();
         await node.requestFullscreen?.({ navigationUI: "hide" });
       } catch {
-        // The browser said no (the activation window ran out): stay in the viewer.
+        // The browser said no (the activation window ran out): stay in the viewer, and give the phone its orientation back.
+        releaseOrientationHold();
+        try {
+          screen.orientation?.unlock?.();
+        } catch {
+          // Orientation lock is optional.
+        }
       }
     })();
   }, [viewer]);
@@ -834,6 +1009,9 @@ export function VideoPlayer({
     if (menu === "volume" && volumeRef.current && volumeRef.current.getClientRects().length === 0) setMenu(null);
   }, [menu, muted]);
   const showControls = !playing || recent || menu !== null;
+  useEffect(() => {
+    controlsVisibleRef.current = showControls;
+  });
   const iconButton =
     "flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-white hover:bg-white/15 focus-visible:outline-white";
   const soundOff = muted || volume === 0;
@@ -849,8 +1027,15 @@ export function VideoPlayer({
       tabIndex={0}
       data-visible={showControls}
       onKeyDown={onKeyDown}
-      onPointerMove={poke}
-      onPointerDown={poke}
+      // A finger does not wake the controls on its way down or while it moves: the controls come back when the touch ends as a tap
+      // (see onSurfaceClick). Otherwise the buttons would appear under the finger just in time to receive that same touch.
+      onPointerMove={(event) => {
+        if (event.pointerType !== "touch") poke();
+      }}
+      onPointerDown={(event) => {
+        tapInfo.current = { type: event.pointerType, visible: controlsVisibleRef.current };
+        if (event.pointerType !== "touch" || controlsVisibleRef.current) poke();
+      }}
       className={cn(
         "group relative overflow-hidden bg-black font-sans text-white outline-offset-2",
         viewer || fullscreen ? "h-full w-full" : "",
@@ -876,6 +1061,7 @@ export function VideoPlayer({
             // (a muted autoplay preview in the feed leaves the mini player alone).
             if (viewer) closeMini();
             else if (!event.currentTarget.muted) pauseMini();
+            intentPlaying.current = true;
             setPlaying(true);
             playStamp.current = performance.now();
           }}
@@ -891,6 +1077,9 @@ export function VideoPlayer({
             setWaiting(false);
           }}
           onPause={() => {
+            // While full screen opens or closes a pause can be the browser's own: remember what was wanted (see the effect above).
+            pauseSnapshot.current = { at: performance.now(), intent: intentPlaying.current };
+            if (performance.now() >= transitionUntil.current) intentPlaying.current = false;
             setWaiting(false);
             setPlaying(false);
             if (playStamp.current !== null) {
@@ -899,6 +1088,7 @@ export function VideoPlayer({
             }
           }}
           onEnded={() => {
+            intentPlaying.current = false;
             setPlaying(false);
             flushWatch();
             // Auto-play is on and there is a next video: open it, like the Down arrow (and from full screen, stay in full
@@ -946,13 +1136,80 @@ export function VideoPlayer({
             onClick={() => void play(true)}
             aria-label={stalled ? "Loading video" : "Play video"}
             title={stalled ? "Loading video" : "Play video"}
-            className="absolute left-1/2 top-1/2 flex h-14 w-14 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full bg-black/60 text-white backdrop-blur-sm transition-transform hover:scale-105 focus-visible:outline-white"
+            className={cn(
+              "absolute left-1/2 top-1/2 flex h-14 w-14 -translate-x-1/2 -translate-y-1/2 items-center justify-center transition-transform hover:scale-105",
+              veilButton,
+              "bg-black/45",
+              // The viewer's phone cluster (below) has its own Play button in the middle.
+              viewer && phoneOnly,
+            )}
           >
             {stalled ? <Loader2 aria-hidden="true" className="h-6 w-6 animate-spin" /> : <Play aria-hidden="true" className="ml-0.5 h-6 w-6" fill="currentColor" />}
           </button>
         ) : null}
 
-        {stalled && playing && !error ? <MediaSpinner label="Loading video" /> : null}
+        {stalled && playing && !error ? <MediaSpinner label="Loading video" className={viewer && showControls ? phoneOnly : undefined} /> : null}
+
+        {/* The viewer on a phone (YouTube's way): Previous, Play / Pause and Next in the middle of the picture, shown with the rest
+            of the controls. While they are hidden a touch passes through to the picture, which only brings them back, so a casual
+            touch never pauses the video or skips a clip. */}
+        {viewer && !error ? (
+          <div
+            className={cn(
+              "pointer-events-none absolute inset-0 z-[5] items-center justify-center gap-8 transition-opacity [@media(orientation:landscape)_and_(max-height:500px)_and_(pointer:coarse)]:gap-14",
+              phoneControls,
+              showControls ? "opacity-100" : "opacity-0",
+            )}
+          >
+            {navigation ? (
+              <button
+                type="button"
+                aria-label="Previous video"
+                title="Previous video"
+                disabled={!navigation.onPrevious}
+                tabIndex={showControls ? 0 : -1}
+                onClick={() => {
+                  poke();
+                  navigate(navigation.onPrevious);
+                }}
+                className={cn(veilButton, "h-11 w-11 touch-manipulation items-center justify-center", "flex", showControls ? "pointer-events-auto" : "pointer-events-none", navigation.onPrevious ? "" : "opacity-40")}
+              >
+                <SkipBack aria-hidden="true" className="h-5 w-5" fill="currentColor" />
+              </button>
+            ) : null}
+            <button
+              type="button"
+              aria-label={stalled && !playing ? "Loading video" : playLabel(playing)}
+              tabIndex={showControls ? 0 : -1}
+              onClick={buttonToggle}
+              className={cn(veilButton, "bg-black/45", "flex h-16 w-16 touch-manipulation items-center justify-center", showControls ? "pointer-events-auto" : "pointer-events-none")}
+            >
+              {stalled ? (
+                <Loader2 aria-hidden="true" className="h-7 w-7 animate-spin" />
+              ) : playing ? (
+                <Pause aria-hidden="true" className="h-7 w-7" fill="currentColor" />
+              ) : (
+                <Play aria-hidden="true" className="ml-0.5 h-7 w-7" fill="currentColor" />
+              )}
+            </button>
+            {navigation ? (
+              <button
+                type="button"
+                aria-label="Next video"
+                title="Next video"
+                disabled={!navigation.onNext}
+                tabIndex={showControls ? 0 : -1}
+                onClick={() => {
+                  poke();
+                  navigate(navigation.onNext);
+                }}
+                className={cn(veilButton, "h-11 w-11 touch-manipulation items-center justify-center", "flex", showControls ? "pointer-events-auto" : "pointer-events-none", navigation.onNext ? "" : "opacity-40")}
+              >
+                <SkipForward aria-hidden="true" className="h-5 w-5" fill="currentColor" />
+              </button>
+            ) : null}
+          </div>
+        ) : null}
 
         {error ? (
           <div role="alert" className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-black/70 px-4 text-center">
@@ -970,7 +1227,7 @@ export function VideoPlayer({
         {/* The up / down arrows: Up plays the previous video, Down plays the next one. Hidden (and not clickable) with the rest of
             the controls, so a tap on the picture never lands on one by accident. */}
         {navigation ? (
-          <div className="pointer-events-none absolute right-4 top-1/2 z-10 flex -translate-y-1/2 flex-col gap-2 sm:right-3 sm:gap-3">
+          <div className={cn("pointer-events-none absolute right-4 top-1/2 z-10 flex -translate-y-1/2 flex-col gap-2 sm:right-3 sm:gap-3", phoneOnly)}>
             {([
               { key: "previous", label: "Previous video", go: navigation.onPrevious, Icon: ChevronUp },
               { key: "next", label: "Next video", go: navigation.onNext, Icon: ChevronDown },
@@ -988,8 +1245,8 @@ export function VideoPlayer({
                   showControls
                     ? go ? "pointer-events-auto opacity-100" : "pointer-events-auto opacity-40"
                     : go
-                      ? "pointer-events-none opacity-0 group-hover:pointer-events-auto group-hover:opacity-100 group-focus-within:pointer-events-auto group-focus-within:opacity-100"
-                      : "pointer-events-none opacity-0 group-hover:opacity-40 group-focus-within:opacity-40",
+                      ? "pointer-events-none opacity-0 group-hover:pointer-events-auto group-hover:opacity-100 group-has-[:focus-visible]:pointer-events-auto group-has-[:focus-visible]:opacity-100"
+                      : "pointer-events-none opacity-0 group-hover:opacity-40 group-has-[:focus-visible]:opacity-40",
                 )}
               >
                 <Icon aria-hidden="true" className="h-5 w-5 sm:h-6 sm:w-6" strokeWidth={2.4} />
@@ -1006,7 +1263,7 @@ export function VideoPlayer({
               "absolute right-3 top-2.5 z-10 transition-opacity sm:top-3 landscape-short:right-16 lg:right-16",
               showControls
                 ? "opacity-100"
-                : "pointer-events-none opacity-0 group-hover:pointer-events-auto group-hover:opacity-100 group-focus-within:pointer-events-auto group-focus-within:opacity-100",
+                : "pointer-events-none opacity-0 group-hover:pointer-events-auto group-hover:opacity-100 group-has-[:focus-visible]:pointer-events-auto group-has-[:focus-visible]:opacity-100",
             )}
           >
             <span className="group/tip relative flex">
@@ -1016,7 +1273,7 @@ export function VideoPlayer({
                 aria-checked={autoplayNext}
                 aria-label="Auto-play next video"
                 onClick={() => setAutoplayNext(!autoplayNext)}
-                className="flex h-8 items-center rounded-full bg-black/55 px-2 backdrop-blur-sm transition-colors hover:bg-black/75 focus-visible:outline-white sm:h-10 sm:px-2.5"
+                className="flex h-8 items-center rounded-full bg-black/40 px-2 transition-colors hover:bg-black/60 focus-visible:outline-white sm:h-10 sm:px-2.5"
               >
                 <span className={cn("relative h-4 w-7 rounded-full transition-colors sm:h-5 sm:w-9", autoplayNext ? "bg-white" : "bg-white/35")}>
                   <span
@@ -1044,7 +1301,7 @@ export function VideoPlayer({
             aria-keyshortcuts="M"
             onClick={toggleMute}
             className={cn(
-              "absolute right-2 top-2 z-10 h-8 w-8 items-center justify-center rounded-full bg-black/55 text-white backdrop-blur-sm transition-colors hover:bg-black/75 focus-visible:outline-white",
+              "absolute right-2 top-2 z-10 h-8 w-8 items-center justify-center rounded-full bg-black/40 text-white transition-colors hover:bg-black/60 focus-visible:outline-white",
               phoneSpeaker,
             )}
           >
@@ -1063,11 +1320,14 @@ export function VideoPlayer({
           className={cn(
             "absolute inset-x-0 bottom-0 flex items-center gap-1 bg-gradient-to-t from-black/80 via-black/40 to-transparent px-2 pb-1.5 pt-8 transition-opacity",
             fullscreen && "pb-[max(0.5rem,env(safe-area-inset-bottom))]",
-            "group-focus-within:opacity-100 group-hover:opacity-100",
-            showControls ? "opacity-100" : "opacity-0",
+            "group-has-[:focus-visible]:opacity-100 group-hover:opacity-100",
+            // Hidden means untouchable too (except for a mouse over the player or a keyboard user): a casual touch near the
+            // bottom edge must not land on a Play or Volume button nobody can see.
+            showControls ? "opacity-100" : "pointer-events-none opacity-0 group-hover:pointer-events-auto group-has-[:focus-visible]:pointer-events-auto",
           )}
         >
-          <span className="group/tip relative flex">
+          {/* On a phone the viewer's Play / Pause is the one in the middle of the picture. */}
+          <span className={cn("group/tip relative flex", viewer && phoneOnly)}>
             <button type="button" aria-label={playLabel(playing)} aria-keyshortcuts="K" onClick={toggle} className={iconButton}>
               {playing ? <Pause aria-hidden="true" className="h-5 w-5" fill="currentColor" /> : <Play aria-hidden="true" className="h-5 w-5" fill="currentColor" />}
             </button>

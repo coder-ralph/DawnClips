@@ -29,7 +29,7 @@ import { enterViewer, expectViewer, step, upcoming, usePlaylist } from "@/lib/vi
 import { getViewerSeed, seedViewer, viewerIdFromPath } from "@/lib/viewer-seed";
 
 const roundButton =
-  "flex h-10 w-10 items-center justify-center rounded-full bg-black/60 text-white backdrop-blur-sm transition duration-150 hover:bg-neutral-700/85 motion-safe:active:scale-95 focus-visible:outline-white";
+  "flex h-10 w-10 items-center justify-center rounded-full bg-black/45 text-white transition duration-150 hover:bg-black/65 motion-safe:active:scale-95 focus-visible:outline-white";
 
 /** YouTube's minimize arrow: a bare chevron in the corner of the picture (no disc), with a soft shadow so it reads over a bright frame. */
 const minimizeButton =

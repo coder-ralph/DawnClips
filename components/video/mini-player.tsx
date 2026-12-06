@@ -9,13 +9,25 @@ import { playLabel } from "@/lib/a11y-labels";
 import { closeMini, registerMiniHandle, setMiniResume, useMini, type MiniSession } from "@/lib/mini-player";
 import { fetchPlayback, forgetPlayback } from "@/lib/playback-cache";
 import { useAutoplayNext } from "@/lib/player-prefs";
+import { isRepeatTap } from "@/lib/player-touch";
 import { clipPath } from "@/lib/routes";
 import { useDelayedFlag } from "@/lib/use-delayed";
 import { advanceTo, type PlaylistEntry } from "@/lib/viewer-playlist";
 
 /** The same translucent round buttons the viewer uses over a picture. */
 const roundButton =
-  "pointer-events-auto flex h-10 w-10 items-center justify-center rounded-full bg-black/60 text-white backdrop-blur-sm transition duration-150 hover:bg-neutral-700/85 motion-safe:active:scale-95 focus-visible:outline-white";
+  "pointer-events-auto flex h-11 w-11 touch-manipulation items-center justify-center rounded-full bg-black/45 text-white transition duration-150 hover:bg-black/65 motion-safe:active:scale-95 focus-visible:outline-white";
+
+/**
+ * The card appears under the finger that just pressed Minimize, and the browser can still deliver that touch's click to
+ * whatever is there. A press this soon after the card appeared is that echo, not a choice, and is ignored.
+ */
+const SETTLE_MS = 450;
+/** A press held longer than this, or dragged further than this many pixels, is not a tap on the picture. */
+const HOLD_MS = 650;
+const SLOP_PX = 10;
+
+const heldTooLong = (since: number) => performance.now() - since > HOLD_MS;
 
 /** Starts playback. A browser that refuses sound gets the same video muted instead of nothing. */
 async function startPlaying(video: HTMLVideoElement) {
@@ -53,6 +65,9 @@ function MiniCard({ mini }: { mini: MiniSession }) {
   const retried = useRef(false);
   const playStamp = useRef<number | null>(null);
   const watchedMs = useRef(0);
+  const shownAt = useRef(0);
+  const lastTap = useRef(0);
+  const press = useRef<{ x: number; y: number; at: number; moved: boolean } | null>(null);
   const [playing, setPlaying] = useState(false);
   const [waiting, setWaiting] = useState(false);
   const stalled = useDelayedFlag(waiting);
@@ -126,11 +141,39 @@ function MiniCard({ mini }: { mini: MiniSession }) {
     return () => window.removeEventListener("pagehide", flushWatch);
   }, []);
 
+  useEffect(() => {
+    shownAt.current = performance.now();
+  }, []);
+
+  /** One real press at a time: not the echo of the press that opened the card, and not the same press twice. */
+  function accepted() {
+    const now = performance.now();
+    if (shownAt.current > 0 && now - shownAt.current < SETTLE_MS) return false;
+    if (isRepeatTap(lastTap.current, now)) return false;
+    lastTap.current = now;
+    return true;
+  }
+
   function toggle() {
+    if (!accepted()) return;
     const video = videoRef.current;
     if (!video) return;
-    if (video.paused) void startPlaying(video);
+    if (video.paused || video.ended) void startPlaying(video);
     else video.pause();
+  }
+
+  function close() {
+    if (!accepted()) return;
+    closeMini();
+  }
+
+  /** The picture opens the clip on a clean tap only: not a drag that started on it, and not a long press. */
+  function onPictureClick() {
+    const down = press.current;
+    press.current = null;
+    if (down && (down.moved || heldTooLong(down.at))) return;
+    if (!accepted()) return;
+    expand();
   }
 
   /** Auto-play: the clip ended, so the card carries on with the next one in the list, keeping sound and speed. */
@@ -218,7 +261,7 @@ function MiniCard({ mini }: { mini: MiniSession }) {
   return (
     <section
       aria-label="Mini player"
-      className="fixed bottom-[calc(3.5rem+env(safe-area-inset-bottom)+0.75rem)] right-3 z-30 w-[min(56vw,17rem)] overflow-hidden rounded-xl bg-black text-white shadow-xl ring-1 ring-white/10 md:bottom-4 md:right-4 md:w-80"
+      className="fixed bottom-[calc(3.5rem+env(safe-area-inset-bottom)+0.75rem)] right-3 z-30 touch-manipulation select-none [-webkit-touch-callout:none] w-[min(56vw,17rem)] overflow-hidden rounded-xl bg-black text-white shadow-xl ring-1 ring-white/10 md:bottom-4 md:right-4 md:w-80"
     >
       <div className="relative aspect-video">
         <video
@@ -267,7 +310,20 @@ function MiniCard({ mini }: { mini: MiniSession }) {
         />
 
         {/* Tapping the picture opens the clip again. The two buttons sit on top of it. */}
-        <button type="button" onClick={expand} aria-label={`Open ${clip.title || "video"}`} title="Open video" className="absolute inset-0 cursor-pointer focus-visible:outline-white" />
+        <button
+          type="button"
+          onPointerDown={(event) => {
+            press.current = { x: event.clientX, y: event.clientY, at: performance.now(), moved: false };
+          }}
+          onPointerMove={(event) => {
+            const down = press.current;
+            if (down && Math.hypot(event.clientX - down.x, event.clientY - down.y) > SLOP_PX) down.moved = true;
+          }}
+          onClick={onPictureClick}
+          aria-label={`Open ${clip.title || "video"}`}
+          title="Open video"
+          className="absolute inset-0 cursor-pointer touch-manipulation focus-visible:outline-white"
+        />
 
         {stalled && playing ? <MediaSpinner label="Loading video" /> : null}
 
@@ -275,7 +331,7 @@ function MiniCard({ mini }: { mini: MiniSession }) {
           <button type="button" onClick={toggle} aria-label={playLabel(playing)} title={playLabel(playing)} className={roundButton}>
             {playing ? <Pause aria-hidden="true" className="h-5 w-5" fill="currentColor" /> : <Play aria-hidden="true" className="ml-0.5 h-5 w-5" fill="currentColor" />}
           </button>
-          <button type="button" onClick={closeMini} aria-label="Close mini player" title="Close" className={roundButton}>
+          <button type="button" onClick={close} aria-label="Close mini player" title="Close" className={roundButton}>
             <X aria-hidden="true" className="h-5 w-5" />
           </button>
         </div>

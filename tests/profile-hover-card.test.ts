@@ -76,7 +76,7 @@ test("names and avatars open the card in the feed, the viewer header and the com
 test("the viewer's close and details buttons have a hover effect that respects reduced motion", () => {
   const viewer = strip(read("components/clip/clip-viewer.tsx"));
   const roundButton = viewer.match(/const roundButton =\s*"([^"]+)"/)?.[1] ?? "";
-  assert.match(roundButton, /hover:bg-neutral-700\/85/);
+  assert.match(roundButton, /hover:bg-black\/65/);
   assert.match(roundButton, /transition/);
   assert.match(roundButton, /motion-safe:active:scale-95/);
   assert.match(roundButton, /focus-visible:outline-white/);

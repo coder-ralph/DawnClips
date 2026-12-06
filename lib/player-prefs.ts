@@ -119,9 +119,17 @@ export function useSessionSound() {
  */
 export const FULLSCREEN_RESUME_MS = 6000;
 let fullscreenResumeAt = 0;
+let fullscreenResumeLandscape = false;
+let orientationHeldUntil = 0;
 
-export function requestFullscreenResume(now = Date.now()) {
+/**
+ * `landscape`: the phone was turned sideways in full screen, so the next player turns it sideways again at once. For the
+ * same window the old player's exit does not give the orientation back (see orientationHeld).
+ */
+export function requestFullscreenResume(now = Date.now(), landscape = false) {
   fullscreenResumeAt = now;
+  fullscreenResumeLandscape = landscape;
+  orientationHeldUntil = landscape ? now + FULLSCREEN_RESUME_MS : 0;
 }
 
 /** True once if full screen was left because a Next/Previous press replaced the player a moment ago. */
@@ -129,4 +137,23 @@ export function takeFullscreenResume(now = Date.now()) {
   const wanted = fullscreenResumeAt > 0 && now - fullscreenResumeAt <= FULLSCREEN_RESUME_MS;
   fullscreenResumeAt = 0;
   return wanted;
+}
+
+/** Whether the pending resume was from a sideways phone. Read it before takeFullscreenResume() consumes the request. */
+export function fullscreenResumeWasLandscape() {
+  return fullscreenResumeLandscape;
+}
+
+/**
+ * True while a sideways phone is changing clips in full screen: the old player leaving full screen must not unlock the
+ * orientation, or the phone would flip back to portrait before the next clip is in full screen again.
+ */
+export function orientationHeld(now = Date.now()) {
+  return orientationHeldUntil > 0 && now <= orientationHeldUntil;
+}
+
+/** The next player is in full screen (or was refused it): the old player's hold on the orientation ends. */
+export function releaseOrientationHold() {
+  orientationHeldUntil = 0;
+  fullscreenResumeLandscape = false;
 }

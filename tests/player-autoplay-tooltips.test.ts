@@ -55,7 +55,8 @@ test("the auto-play toggle is a switch that is off until turned on, and only the
   assert.match(player, /aria-label="Auto-play next video"/);
   assert.match(player, /<ControlTooltip label=\{autoplayNext \? "Auto-play is on" : "Auto-play is off"\} side="bottom" align="end"/);
   // Shown with the up/down arrows: only where the viewer has a Previous/Next session (public videos).
-  assert.equal((player.match(/\{navigation \? \(/g) ?? []).length, 2);
+  // (the arrows, the switch, and Previous / Next in the phone cluster)
+  assert.equal((player.match(/\{navigation \? \(/g) ?? []).length, 4);
   // Clear of the viewer's hide-details button on wide screens.
   assert.match(player, /absolute right-3 top-2\.5 z-10 transition-opacity sm:top-3 landscape-short:right-16 lg:right-16/);
 });
@@ -68,7 +69,7 @@ test("when a video ends with auto-play on, the next video opens by itself, with 
   assert.match(ended, /autoplayNext && navigation\?\.onNext && node && node\.getClientRects\(\)\.length > 0\) navigate\(navigation\.onNext\)/);
   // The card, its countdown and its buttons are gone.
   assert.doesNotMatch(player, /Up next|UP_NEXT_SECONDS|upNext|Play now|nextTitle/);
-  assert.match(player, /function navigate\(go\?: \(\) => void\) \{\s*if \(!go\) return;\s*if \(document\.fullscreenElement === containerRef\.current\) requestFullscreenResume\(\);/);
+  assert.match(player, /function navigate\(go\?: \(\) => void\) \{\s*if \(!go\) return;\s*if \(document\.fullscreenElement === containerRef\.current\) \{[^}]*requestFullscreenResume\(Date\.now\(\), type\.startsWith\(\"landscape\"\)\);/);
 });
 
 test("playback speeds are 0.75x, 1x, 1.25x, 1.5x and 2x", () => {
@@ -119,6 +120,6 @@ test("on a phone the up/down arrows and the Auto-play switch are smaller and fur
   assert.match(player, /"flex h-9 w-9 items-center justify-center sm:h-11 sm:w-11/);
   assert.match(player, /absolute right-4 top-1\/2 z-10 flex -translate-y-1\/2 flex-col gap-2 sm:right-3 sm:gap-3/);
   assert.match(player, /h-5 w-5 sm:h-6 sm:w-6/);
-  assert.match(player, /flex h-8 items-center rounded-full bg-black\/55 px-2 [^"]*sm:h-10 sm:px-2\.5/);
+  assert.match(player, /flex h-8 items-center rounded-full bg-black\/40 px-2 [^"]*sm:h-10 sm:px-2\.5/);
   assert.match(player, /absolute right-3 top-2\.5 z-10 transition-opacity sm:top-3/);
 });
