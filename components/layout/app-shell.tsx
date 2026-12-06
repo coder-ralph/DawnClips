@@ -4,6 +4,7 @@ import { Suspense } from "react";
 import { AccountMenu } from "@/components/layout/account-menu";
 import { MobileNavFallback } from "@/components/layout/nav-fallbacks";
 import { MobileNav } from "@/components/layout/mobile-nav";
+import { RouteProgress } from "@/components/layout/route-progress";
 import { NotificationSync } from "@/components/notifications/notification-sync";
 import { SidebarNavFallback } from "@/components/layout/nav-fallbacks";
 import { SidebarNav } from "@/components/layout/sidebar-nav";
@@ -85,6 +86,9 @@ async function ShellNotices() {
 export function AppShell({ children }: { children: React.ReactNode }) {
   return (
     <ToastProvider>
+      <Suspense fallback={null}>
+        <RouteProgress />
+      </Suspense>
       <a
         href="#main"
         className="sr-only z-50 rounded-full bg-accent px-4 py-2 text-sm font-semibold text-accent-fg focus:not-sr-only focus:fixed focus:left-4 focus:top-4"

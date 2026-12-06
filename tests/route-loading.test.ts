@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { existsSync, readFileSync } from "node:fs";
 import test from "node:test";
+import { addLoadingSignal, beginNavigation, endNavigation, isRouteLoading, startsNavigation, subscribeRouteLoading } from "../lib/route-progress";
 
 const read = (path: string) => readFileSync(new URL(`../${path}`, import.meta.url), "utf8");
 const exists = (path: string) => existsSync(new URL(`../${path}`, import.meta.url));
@@ -17,10 +18,11 @@ const lighter = [
   "app/(main)/moderation/page.tsx",
 ];
 
-test("lighter pages wait behind a quiet loader, not a shimmering skeleton, and have no full-page loading.tsx", () => {
+test("lighter pages wait behind an invisible RouteLoading marker, not a spinner or a shimmering skeleton, and have no full-page loading.tsx", () => {
   for (const file of lighter) {
     const source = read(file);
-    assert.match(source, /<QuietLoader/, `${file} uses the quiet loader`);
+    assert.match(source, /<RouteLoading/, `${file} uses RouteLoading`);
+    assert.doesNotMatch(source, /QuietLoader/, `${file} has no spinner`);
     assert.doesNotMatch(source, /Skeleton|className="skeleton|skeleton /, `${file} has no shimmer`);
     assert.match(source, /<Suspense/, `${file} streams its data behind Suspense`);
   }
@@ -51,15 +53,70 @@ test("the settings loading state uses the same frame as the page, so nothing shi
   assert.match(settings, /w-\[200px\] shrink-0 py-5 lg:block/);
 });
 
-test("the quiet loader waits 300ms before it appears, stays silent for screen readers and respects reduced motion", () => {
-  const loader = read("components/ui/quiet-loader.tsx");
-  assert.match(loader, /role="status"/);
-  assert.match(loader, /aria-hidden="true"/);
-  assert.match(loader, /quiet-loader/);
-  const css = read("app/globals.css");
-  assert.match(css, /\.quiet-loader \{\s*animation: quiet-loader-in 200ms ease-out 300ms both;/);
-  // The reduced-motion rule shortens every animation to ~0ms, so the fade is instant and the spinner is still.
-  assert.match(css, /prefers-reduced-motion: reduce\) \{\s*\*,/);
+test("RouteLoading draws nothing visible, and tells the progress bar while it is on screen", () => {
+  const marker = read("components/ui/route-loading.tsx");
+  assert.match(marker, /"use client"/);
+  assert.match(marker, /useEffect\(\(\) => addLoadingSignal\(\), \[\]\)/);
+  assert.match(marker, /role="status"/);
+  assert.doesNotMatch(marker, /Loader2|animate-spin|className="[^"]*skeleton/, "no spinner, no shimmer");
+  assert.ok(!exists("components/ui/quiet-loader.tsx"), "the spinner component is gone");
+  assert.doesNotMatch(read("app/globals.css"), /quiet-loader/);
+});
+
+test("the top progress bar is gold, thin, desktop only, on top, click-through and hidden from screen readers", () => {
+  const bar = read("components/layout/route-progress.tsx");
+  assert.match(bar, /pointer-events-none fixed inset-x-0 top-0 z-\[60\] hidden h-\[3px\] md:block/);
+  assert.match(bar, /bg-accent/);
+  assert.match(bar, /aria-hidden="true"/);
+  // Starts on a link click, ends when the new address is there and the page has its data; quick pages never show it.
+  assert.match(bar, /beginNavigation\(\)/);
+  assert.match(bar, /endNavigation\(\)/);
+  assert.match(bar, /SHOW_AFTER_MS = 120/);
+  assert.match(bar, /useSyncExternalStore\(subscribeRouteLoading, isRouteLoading/);
+  // It sits in the shell (one bar for every page), inside Suspense because it reads the search params.
+  assert.match(read("components/layout/app-shell.tsx"), /<Suspense fallback=\{null\}>\s*<RouteProgress \/>\s*<\/Suspense>/);
+  // The accent colour is the same gold as the New clip button.
+  assert.match(read("app/globals.css"), /--accent: #e8a838;/);
+  assert.match(read("components/layout/app-shell.tsx"), /buttonClasses\(\{ size: "icon"/);
+  assert.match(read("components/ui/button.tsx"), /bg-accent/);
+});
+
+test("route progress: on while a link was clicked or a page is waiting, off when both are done", () => {
+  let calls = 0;
+  const off = subscribeRouteLoading(() => { calls += 1; });
+  assert.equal(isRouteLoading(), false);
+  beginNavigation();
+  assert.equal(isRouteLoading(), true);
+  const done = addLoadingSignal();
+  endNavigation();
+  assert.equal(isRouteLoading(), true, "still loading: the page is waiting for its data");
+  done();
+  done(); // saying it twice changes nothing
+  assert.equal(isRouteLoading(), false);
+  const first = addLoadingSignal();
+  const second = addLoadingSignal();
+  first();
+  assert.equal(isRouteLoading(), true, "two waiting parts: on until both are done");
+  second();
+  assert.equal(isRouteLoading(), false);
+  assert.ok(calls >= 6);
+  off();
+});
+
+test("only a plain click on a link to another page of the app starts the bar", () => {
+  const plain = { button: 0, metaKey: false, ctrlKey: false, shiftKey: false, altKey: false };
+  const here = { href: "https://dawnclips.vercel.app/explore" };
+  const link = (href: string, extra = {}) => ({ href, attributeHref: href.replace("https://dawnclips.vercel.app", ""), ...extra });
+  assert.equal(startsNavigation(link("https://dawnclips.vercel.app/settings"), plain, here), true);
+  assert.equal(startsNavigation(link("https://dawnclips.vercel.app/explore?q=lesley"), plain, here), true, "a different search is a navigation");
+  assert.equal(startsNavigation(link("https://dawnclips.vercel.app/explore"), plain, here), false, "the page that is open");
+  assert.equal(startsNavigation({ href: "https://dawnclips.vercel.app/explore#top", attributeHref: "#top" }, plain, here), false, "a #hash");
+  assert.equal(startsNavigation(link("https://example.com/"), plain, here), false, "another site");
+  assert.equal(startsNavigation(link("https://dawnclips.vercel.app/settings", { target: "_blank" }), plain, here), false);
+  assert.equal(startsNavigation(link("https://dawnclips.vercel.app/settings", { download: true }), plain, here), false);
+  assert.equal(startsNavigation(link("https://dawnclips.vercel.app/settings"), { ...plain, metaKey: true }, here), false, "cmd-click opens a tab");
+  assert.equal(startsNavigation(link("https://dawnclips.vercel.app/settings"), { ...plain, button: 1 }, here), false, "middle click");
+  assert.equal(startsNavigation(link("not a url"), plain, here), false);
 });
 
 test("Home and Explore keep their shimmer skeletons", () => {

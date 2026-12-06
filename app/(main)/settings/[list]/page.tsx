@@ -7,7 +7,7 @@ import { RelationshipList } from "@/components/settings/relationship-list";
 import { BackButton } from "@/components/ui/back-button";
 import { EmptyState } from "@/components/ui/empty-state";
 import { PageContainer, PageHeader } from "@/components/ui/page-container";
-import { QuietLoader } from "@/components/ui/quiet-loader";
+import { RouteLoading } from "@/components/ui/route-loading";
 import { fetchRelationshipProfiles } from "@/lib/people";
 import { isRelationshipListKind, relationshipLists } from "@/lib/relationships";
 
@@ -41,7 +41,7 @@ async function ListContent({ params }: { params: Promise<{ list: string }> }) {
 export default function RelationshipListPage(props: { params: Promise<{ list: string }> }) {
   return (
     <PageContainer>
-      <Suspense fallback={<QuietLoader label="Loading" />}>
+      <Suspense fallback={<RouteLoading label="Loading" />}>
         <ListContent params={props.params} />
       </Suspense>
     </PageContainer>

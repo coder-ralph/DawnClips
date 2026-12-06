@@ -13,7 +13,7 @@ import { PreferencesForm } from "@/components/settings/preferences-form";
 import { Users } from "lucide-react";
 import { EmptyState } from "@/components/ui/empty-state";
 import { PageHeader } from "@/components/ui/page-container";
-import { QuietLoader } from "@/components/ui/quiet-loader";
+import { RouteLoading } from "@/components/ui/route-loading";
 import { siteConfig } from "@/config/site";
 import { normalizeLanguage, translate } from "@/lib/i18n";
 import { ensureCurrentProfile } from "@/lib/profile";
@@ -99,7 +99,7 @@ export default function SettingsPage() {
     <Suspense
       fallback={
         <SettingsFrame header={<PageHeader title="Settings" />}>
-          <QuietLoader label="Loading settings" />
+          <RouteLoading label="Loading settings" />
         </SettingsFrame>
       }
     >

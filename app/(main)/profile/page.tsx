@@ -7,7 +7,7 @@ import { Suspense } from "react";
 import { buttonClasses } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
 import { PageContainer } from "@/components/ui/page-container";
-import { QuietLoader } from "@/components/ui/quiet-loader";
+import { RouteLoading } from "@/components/ui/route-loading";
 import { ensureCurrentProfile } from "@/lib/profile";
 
 export const metadata: Metadata = {
@@ -45,7 +45,7 @@ async function OwnProfile() {
 export default function ProfileIndexPage() {
   return (
     <PageContainer>
-      <Suspense fallback={<QuietLoader label="Loading profile" />}>
+      <Suspense fallback={<RouteLoading label="Loading profile" />}>
         <OwnProfile />
       </Suspense>
     </PageContainer>

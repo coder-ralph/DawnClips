@@ -8,7 +8,7 @@ import { BackButton } from "@/components/ui/back-button";
 import { buttonClasses } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
 import { PageContainer, PageHeader } from "@/components/ui/page-container";
-import { QuietLoader } from "@/components/ui/quiet-loader";
+import { RouteLoading } from "@/components/ui/route-loading";
 import { loadSuggestedProfiles } from "@/lib/people";
 import { discoverCount } from "@/lib/suggestions";
 
@@ -67,7 +67,7 @@ export default function DiscoverPlayersPage() {
   return (
     <PageContainer>
       <PageHeader title="Discover players" leading={<BackButton fallbackHref="/explore" />} />
-      <Suspense fallback={<QuietLoader label="Loading players" />}>
+      <Suspense fallback={<RouteLoading label="Loading players" />}>
         <Players />
       </Suspense>
     </PageContainer>

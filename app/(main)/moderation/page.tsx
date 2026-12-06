@@ -4,7 +4,7 @@ import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { ModerationQueue } from "@/components/moderation/queue";
 import { PageContainer, PageHeader } from "@/components/ui/page-container";
-import { QuietLoader } from "@/components/ui/quiet-loader";
+import { RouteLoading } from "@/components/ui/route-loading";
 import { isModerator } from "@/lib/deletion-plan";
 import { createAdminSupabaseClient } from "@/lib/supabase/admin";
 
@@ -26,7 +26,7 @@ export default function ModerationPage() {
   return (
     <PageContainer>
       <PageHeader title="Moderation" description="Open reports, newest first." />
-      <Suspense fallback={<QuietLoader label="Loading reports" />}>
+      <Suspense fallback={<RouteLoading label="Loading reports" />}>
         <ModerationContent />
       </Suspense>
     </PageContainer>

@@ -7,7 +7,7 @@ import { ClipList } from "@/components/feed/clip-list";
 import { buttonClasses } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
 import { PageContainer, PageHeader } from "@/components/ui/page-container";
-import { QuietLoader } from "@/components/ui/quiet-loader";
+import { RouteLoading } from "@/components/ui/route-loading";
 import { listSavedClips } from "@/lib/clips";
 
 export const metadata: Metadata = {
@@ -36,7 +36,7 @@ export default function SavedPage() {
   return (
     <PageContainer>
       <PageHeader title="Saved" />
-      <Suspense fallback={<QuietLoader label="Loading saved clips" />}>
+      <Suspense fallback={<RouteLoading label="Loading saved clips" />}>
         <SavedClips />
       </Suspense>
     </PageContainer>

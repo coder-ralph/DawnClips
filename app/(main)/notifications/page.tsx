@@ -3,7 +3,7 @@ import { auth } from "@clerk/nextjs/server";
 import { Suspense } from "react";
 import { NotificationList } from "@/components/notifications/notification-list";
 import { PageContainer, PageHeader } from "@/components/ui/page-container";
-import { QuietLoader } from "@/components/ui/quiet-loader";
+import { RouteLoading } from "@/components/ui/route-loading";
 import { callSocial } from "@/lib/social";
 
 export const metadata: Metadata = {
@@ -26,7 +26,7 @@ export default function NotificationsPage() {
         fallback={
           <>
             <PageHeader title="Notifications" />
-            <QuietLoader label="Loading notifications" />
+            <RouteLoading label="Loading notifications" />
           </>
         }
       >

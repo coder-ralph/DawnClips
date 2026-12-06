@@ -13,7 +13,7 @@ import { ProfileView } from "@/components/profile/profile-view";
 import { buttonClasses } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
 import { PageContainer } from "@/components/ui/page-container";
-import { QuietLoader } from "@/components/ui/quiet-loader";
+import { RouteLoading } from "@/components/ui/route-loading";
 import { OpenUploadButton } from "@/components/upload/open-upload-button";
 import { siteConfig } from "@/config/site";
 import { listProfileFeed } from "@/lib/clips";
@@ -203,7 +203,7 @@ export default function ProfilePage(props: {
 }) {
   return (
     <PageContainer>
-      <Suspense fallback={<QuietLoader label="Loading profile" />}>
+      <Suspense fallback={<RouteLoading label="Loading profile" />}>
         <ProfileContent params={props.params} searchParams={props.searchParams} />
       </Suspense>
     </PageContainer>

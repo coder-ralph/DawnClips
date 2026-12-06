@@ -5,7 +5,7 @@ import { Suspense } from "react";
 import { buttonClasses } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
 import { PageContainer, PageHeader } from "@/components/ui/page-container";
-import { QuietLoader } from "@/components/ui/quiet-loader";
+import { RouteLoading } from "@/components/ui/route-loading";
 import { OpenUploadButton } from "@/components/upload/open-upload-button";
 import { UploadLauncher } from "@/components/upload/upload-launcher";
 
@@ -34,7 +34,7 @@ export default function UploadPage() {
   return (
     <PageContainer>
       <PageHeader title="New clip" />
-      <Suspense fallback={<QuietLoader />}>
+      <Suspense fallback={<RouteLoading />}>
         <UploadContent />
       </Suspense>
     </PageContainer>
