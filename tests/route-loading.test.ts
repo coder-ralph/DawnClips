@@ -65,7 +65,7 @@ test("RouteLoading draws nothing visible, and tells the progress bar while it is
 
 test("the top progress bar is gold, thin, desktop only, on top, click-through and hidden from screen readers", () => {
   const bar = read("components/layout/route-progress.tsx");
-  assert.match(bar, /pointer-events-none fixed inset-x-0 top-0 z-\[60\] hidden h-\[3px\] md:block/);
+  assert.match(bar, /pointer-events-none fixed inset-x-0 top-0 z-\[60\] hidden h-\[1.5px\] md:block/);
   assert.match(bar, /bg-accent/);
   assert.match(bar, /aria-hidden="true"/);
   // Starts on a link click, ends when the new address is there and the page has its data; quick pages never show it.

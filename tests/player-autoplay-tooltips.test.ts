@@ -69,7 +69,7 @@ test("when a video ends with auto-play on, the next video opens by itself, with 
   assert.match(ended, /autoplayNext && navigation\?\.onNext && node && node\.getClientRects\(\)\.length > 0\) navigate\(navigation\.onNext\)/);
   // The card, its countdown and its buttons are gone.
   assert.doesNotMatch(player, /Up next|UP_NEXT_SECONDS|upNext|Play now|nextTitle/);
-  assert.match(player, /function navigate\(go\?: \(\) => void\) \{\s*if \(!go\) return;\s*if \(document\.fullscreenElement === containerRef\.current\) \{[^}]*requestFullscreenResume\(Date\.now\(\), type\.startsWith\(\"landscape\"\)\);/);
+  assert.match(player, /function navigate\(go\?: \(\) => void\) \{\s*if \(!go\) return;\s*if \(document\.fullscreenElement === containerRef\.current\) \{[^}]*requestFullscreenResume\(Date\.now\(\), landscapeLocked\.current \|\| type\.startsWith\(\"landscape\"\)\);/);
 });
 
 test("playback speeds are 0.75x, 1x, 1.25x, 1.5x and 2x", () => {

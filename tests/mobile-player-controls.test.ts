@@ -63,7 +63,8 @@ test("the player settles after full screen opens or closes: the element decides,
 });
 
 test("orientation: only the player that left full screen gives it back, and Next / Previous keeps a sideways phone sideways", () => {
-  assert.match(player, /if \(!orientationHeld\(\)\) orientation\?\.unlock\?\.\(\)/);
+  assert.match(player, /if \(!orientationHeld\(\)\) \{\s*landscapeLocked\.current = false;\s*orientation\?\.unlock\?\.\(\);/);
+  assert.match(player, /landscapeLocked\.current \|\| type\.startsWith\("landscape"\)/, "a lock this player holds counts even before the orientation type updates");
   assert.match(player, /landscapeCarry\.current = landscape/);
   assert.match(player, /releaseOrientationHold\(\)/);
   assert.match(player, /addEventListener\("loadedmetadata", onMetadata\)/, "the real size corrects a portrait clip");
