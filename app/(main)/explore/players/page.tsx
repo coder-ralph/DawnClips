@@ -3,11 +3,12 @@ import { Users } from "lucide-react";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Suspense } from "react";
-import { SuggestedPlayerRow, SuggestedPlayersSkeleton } from "@/components/feed/suggested-users";
+import { SuggestedPlayerRow } from "@/components/feed/suggested-users";
 import { BackButton } from "@/components/ui/back-button";
 import { buttonClasses } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
 import { PageContainer, PageHeader } from "@/components/ui/page-container";
+import { QuietLoader } from "@/components/ui/quiet-loader";
 import { loadSuggestedProfiles } from "@/lib/people";
 import { discoverCount } from "@/lib/suggestions";
 
@@ -66,7 +67,7 @@ export default function DiscoverPlayersPage() {
   return (
     <PageContainer>
       <PageHeader title="Discover players" leading={<BackButton fallbackHref="/explore" />} />
-      <Suspense fallback={<SuggestedPlayersSkeleton />}>
+      <Suspense fallback={<QuietLoader label="Loading players" />}>
         <Players />
       </Suspense>
     </PageContainer>

@@ -4,10 +4,10 @@ import Link from "next/link";
 import { auth } from "@clerk/nextjs/server";
 import { Suspense } from "react";
 import { ClipList } from "@/components/feed/clip-list";
-import { FeedSkeleton } from "@/components/feed/clip-skeleton";
 import { buttonClasses } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
 import { PageContainer, PageHeader } from "@/components/ui/page-container";
+import { QuietLoader } from "@/components/ui/quiet-loader";
 import { listSavedClips } from "@/lib/clips";
 
 export const metadata: Metadata = {
@@ -36,7 +36,7 @@ export default function SavedPage() {
   return (
     <PageContainer>
       <PageHeader title="Saved" />
-      <Suspense fallback={<FeedSkeleton />}>
+      <Suspense fallback={<QuietLoader label="Loading saved clips" />}>
         <SavedClips />
       </Suspense>
     </PageContainer>

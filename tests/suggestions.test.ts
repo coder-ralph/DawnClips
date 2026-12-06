@@ -85,7 +85,6 @@ test("/explore/players is Discover players: up to 30 people, the same rows and l
   assert.match(page, /result\.people\.length === 0/);
   // Not for search engines: the list is different for every viewer.
   assert.match(page, /robots: \{ index: false, follow: false \}/);
-  assert.match(read("app/(main)/explore/players/loading.tsx"), /SuggestedPlayersSkeleton/);
   // The Explore nav item stays highlighted on this page (it is under /explore).
   assert.match(read("components/layout/sidebar-nav.tsx"), /pathname\.startsWith\(`\$\{href\}\/`\)/);
 });

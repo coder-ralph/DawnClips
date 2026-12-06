@@ -6,7 +6,6 @@ import { cookies } from "next/headers";
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
 import { ClipList } from "@/components/feed/clip-list";
-import { FeedSkeleton } from "@/components/feed/clip-skeleton";
 import { PeopleList } from "@/components/profile/people-list";
 import { ProfileComments } from "@/components/profile/profile-comments";
 import { ProfileTabs, profileTab, type ProfileTab } from "@/components/profile/profile-tabs";
@@ -14,6 +13,7 @@ import { ProfileView } from "@/components/profile/profile-view";
 import { buttonClasses } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
 import { PageContainer } from "@/components/ui/page-container";
+import { QuietLoader } from "@/components/ui/quiet-loader";
 import { OpenUploadButton } from "@/components/upload/open-upload-button";
 import { siteConfig } from "@/config/site";
 import { listProfileFeed } from "@/lib/clips";
@@ -203,7 +203,7 @@ export default function ProfilePage(props: {
 }) {
   return (
     <PageContainer>
-      <Suspense fallback={<FeedSkeleton />}>
+      <Suspense fallback={<QuietLoader label="Loading profile" />}>
         <ProfileContent params={props.params} searchParams={props.searchParams} />
       </Suspense>
     </PageContainer>

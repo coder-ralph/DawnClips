@@ -2,7 +2,6 @@ import Link from "next/link";
 import { FollowButton } from "@/components/social/follow-button";
 import { ProfileHoverLink } from "@/components/social/profile-hover-card";
 import { Avatar } from "@/components/ui/avatar";
-import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
 import { suggestionLabel, type SuggestedProfile } from "@/lib/suggestions";
 
@@ -66,23 +65,5 @@ export function SuggestedUsers({ people }: { people: SuggestedProfile[] }) {
         ))}
       </ul>
     </section>
-  );
-}
-
-/** Placeholder rows for /explore/players while the list loads. */
-export function SuggestedPlayersSkeleton() {
-  return (
-    <div className="space-y-1 px-4 pt-3 md:px-5" role="status" aria-label="Loading players">
-      {[0, 1, 2, 3, 4, 5].map((key) => (
-        <div key={key} className="flex items-center gap-3 py-2">
-          <Skeleton className="h-11 w-11 rounded-full" />
-          <div className="flex-1 space-y-2">
-            <Skeleton className="h-4 w-40" />
-            <Skeleton className="h-3 w-28" />
-          </div>
-          <Skeleton className="h-8 w-20 rounded-full" />
-        </div>
-      ))}
-    </div>
   );
 }

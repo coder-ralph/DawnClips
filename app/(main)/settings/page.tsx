@@ -12,7 +12,8 @@ import { DeleteAccount } from "@/components/settings/delete-account";
 import { PreferencesForm } from "@/components/settings/preferences-form";
 import { Users } from "lucide-react";
 import { EmptyState } from "@/components/ui/empty-state";
-import { PageContainer, PageHeader } from "@/components/ui/page-container";
+import { PageHeader } from "@/components/ui/page-container";
+import { QuietLoader } from "@/components/ui/quiet-loader";
 import { siteConfig } from "@/config/site";
 import { normalizeLanguage, translate } from "@/lib/i18n";
 import { ensureCurrentProfile } from "@/lib/profile";
@@ -25,6 +26,19 @@ export const metadata: Metadata = {
 
 function SettingsHeader() {
   return <PageHeader title="Settings" actions={<SaveStatusNote />} />;
+}
+
+/** The Settings layout (section list on wide screens, one 600px column). The loading state uses the same frame, so nothing shifts when the page arrives. */
+function SettingsFrame({ side, header, children }: { side?: React.ReactNode; header: React.ReactNode; children: React.ReactNode }) {
+  return (
+    <div className="mx-auto flex w-full justify-center gap-8 xl:px-6">
+      <aside className="sticky top-0 hidden h-dvh w-[200px] shrink-0 py-5 lg:block">{side}</aside>
+      <div className="min-h-dvh w-full max-w-[600px] min-w-0 md:border-x">
+        {header}
+        {children}
+      </div>
+    </div>
+  );
 }
 
 async function SettingsContent() {
@@ -44,12 +58,8 @@ async function SettingsContent() {
   };
 
   return (
-    <div className="mx-auto flex w-full justify-center gap-8 xl:px-6">
-      <aside className="sticky top-0 hidden h-dvh w-[200px] shrink-0 py-5 lg:block">
-        <SettingsSideNav labels={labels} />
-      </aside>
-      <div className="min-h-dvh w-full max-w-[600px] min-w-0 md:border-x">
-        <SettingsHeader />
+    <SettingsFrame side={<SettingsSideNav labels={labels} />} header={<SettingsHeader />}>
+      <>
         <SettingsPills labels={labels} />
         {sync.status === "ready" ? (
           <>
@@ -79,8 +89,8 @@ async function SettingsContent() {
           </>
         )}
         <p className="px-4 py-6 text-xs leading-5 text-muted md:px-5">{siteConfig.disclaimer}</p>
-      </div>
-    </div>
+      </>
+    </SettingsFrame>
   );
 }
 
@@ -88,10 +98,9 @@ export default function SettingsPage() {
   return (
     <Suspense
       fallback={
-        <PageContainer>
-          <PageHeader title="Settings" />
-          <div className="space-y-4 p-4" role="status" aria-label="Loading settings"><div className="skeleton h-24 rounded-xl" /><div className="skeleton h-24 rounded-xl" /></div>
-        </PageContainer>
+        <SettingsFrame header={<PageHeader title="Settings" />}>
+          <QuietLoader label="Loading settings" />
+        </SettingsFrame>
       }
     >
       <SettingsContent />

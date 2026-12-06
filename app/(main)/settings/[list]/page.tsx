@@ -7,7 +7,7 @@ import { RelationshipList } from "@/components/settings/relationship-list";
 import { BackButton } from "@/components/ui/back-button";
 import { EmptyState } from "@/components/ui/empty-state";
 import { PageContainer, PageHeader } from "@/components/ui/page-container";
-import { Skeleton } from "@/components/ui/skeleton";
+import { QuietLoader } from "@/components/ui/quiet-loader";
 import { fetchRelationshipProfiles } from "@/lib/people";
 import { isRelationshipListKind, relationshipLists } from "@/lib/relationships";
 
@@ -41,15 +41,7 @@ async function ListContent({ params }: { params: Promise<{ list: string }> }) {
 export default function RelationshipListPage(props: { params: Promise<{ list: string }> }) {
   return (
     <PageContainer>
-      <Suspense
-        fallback={
-          <div className="space-y-3 px-4 pt-5 md:px-5" role="status" aria-label="Loading">
-            <Skeleton className="h-7 w-48" />
-            <Skeleton className="h-16 w-full rounded-xl" />
-            <Skeleton className="h-16 w-full rounded-xl" />
-          </div>
-        }
-      >
+      <Suspense fallback={<QuietLoader label="Loading" />}>
         <ListContent params={props.params} />
       </Suspense>
     </PageContainer>

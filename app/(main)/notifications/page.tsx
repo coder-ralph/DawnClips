@@ -1,7 +1,9 @@
 import type { Metadata } from "next";
 import { auth } from "@clerk/nextjs/server";
+import { Suspense } from "react";
 import { NotificationList } from "@/components/notifications/notification-list";
-import { PageContainer } from "@/components/ui/page-container";
+import { PageContainer, PageHeader } from "@/components/ui/page-container";
+import { QuietLoader } from "@/components/ui/quiet-loader";
 import { callSocial } from "@/lib/social";
 
 export const metadata: Metadata = {
@@ -9,16 +11,27 @@ export const metadata: Metadata = {
   robots: { index: false, follow: false },
 };
 
-export default async function NotificationsPage() {
+async function NotificationsContent() {
   await auth.protect();
   const result = await callSocial<Parameters<typeof NotificationList>[0]["initial"]>("list_notifications", { page_limit: 30 });
+  if (!result.ok) return <p role="alert" className="px-4 py-8 text-sm text-danger md:px-5">{result.error}</p>;
+  return <NotificationList initial={result.data ?? []} />;
+}
+
+// The header is part of the page, not of the data: it is on screen at once, and only the list waits.
+export default function NotificationsPage() {
   return (
     <PageContainer>
-      {result.ok ? (
-        <NotificationList initial={result.data ?? []} />
-      ) : (
-        <p role="alert" className="px-4 py-8 text-sm text-danger md:px-5">{result.error}</p>
-      )}
+      <Suspense
+        fallback={
+          <>
+            <PageHeader title="Notifications" />
+            <QuietLoader label="Loading notifications" />
+          </>
+        }
+      >
+        <NotificationsContent />
+      </Suspense>
     </PageContainer>
   );
 }
