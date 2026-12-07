@@ -24,6 +24,7 @@ import { cn } from "@/lib/utils";
 import { formatCount } from "@/lib/video";
 import type { ClipDetail, ClipMoment } from "@/types/clips";
 import { clipPath } from "@/lib/routes";
+import { PlayerControllerContext } from "@/components/video/player-context";
 import { LinkedText } from "@/components/ui/linked-text";
 import { enterViewer, expectViewer, step, upcoming, usePlaylist } from "@/lib/viewer-playlist";
 import { getViewerSeed, seedViewer, viewerIdFromPath } from "@/lib/viewer-seed";
@@ -383,7 +384,8 @@ export function ClipViewer({
           </div>
         </div>
 
-        {comments}
+        {/* Comments under a video read the player's time and jump it; a photo post has no player, so its comments are never timed. */}
+        <PlayerControllerContext.Provider value={photo ? null : controller}>{comments}</PlayerControllerContext.Provider>
         {related}
       </aside>
     </div>

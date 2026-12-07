@@ -126,7 +126,7 @@ test("comment images: upload-first, verified from the stored bytes, attached thr
   assert.match(post, /if \(!result\.ok\) \{[\s\S]*?discardUnattachedCommentImage\(admin, ownerId, mediaId\)/);
   assert.match(post, /withSignedCommentImage/);
   // Without an image the original function is used, so comments, replies and likes behave as before.
-  assert.match(post, /callSocial\("add_comment", \{/);
+  assert.match(post, /callSocial\(at === null \? "add_comment" : "add_comment_at", \{/);
 
   const cancel = strip(read("app/api/comments/media/[id]/route.ts"));
   assert.match(cancel, /\.eq\("owner_id", profile\.profile\.id\)/);

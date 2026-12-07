@@ -51,7 +51,7 @@ Then, in the Clerk Dashboard:
 2. Open Authentication → Sign In / Providers → Add provider → Clerk, and paste the Clerk domain.
 3. Copy the project URL and the publishable/anon key into `.env.local`.
 4. Copy the service-role key into `SUPABASE_SERVICE_ROLE_KEY`. Never expose it to the browser.
-5. Run `schema.sql` in the SQL editor. If an older schema is already applied, run the `schema-phaseN.sql` files after the one you last applied, in order (the newest is `schema-phase24.sql`).
+5. Run `schema.sql` in the SQL editor. If an older schema is already applied, run the `schema-phaseN.sql` files after the one you last applied, in order (the newest is `schema-phase26.sql`).
 
 The SQL editor runs as the table owner and bypasses RLS. It does not prove the policies. Test as the Authenticated role.
 
@@ -165,6 +165,15 @@ Hovering a name or avatar in **Popular creators**, **Players to follow** and **D
 1. Run `supabase/schema-phase24.sql` in the SQL editor **before** deploying this version (the rail and the page call its `suggest_profiles` function). It is additive and safe to run again: one read-only function, no table or row changes. **If you ran an earlier copy of this file, run it again**: it raises the function's limit from 8 to 30, which Discover players needs (with the old copy the page would stop at 8 people). Until it is run the rail section is left out and the rest of the rail works as before; the page shows "Could not load players".
 
 The function leaves out the signed-in person, everyone they already follow, deleted and being-deleted accounts, anyone blocked in either direction, and anyone they muted or restricted; it only returns what a public profile already shows (name, username, avatar). Order: people who follow you, then people followed by people you follow, then accounts that joined in the last 14 days, then accounts with something public; ties rotate daily, so the list is stable for a day. The candidate pool is bounded (the 100 newest accounts, up to 100 of your followers and up to 200 people your follows follow), so the cost does not grow with the number of accounts. Signed-out visitors see no rail section, and `/explore/players` asks them to log in (Follow needs an account). The page is `noindex`.
+
+### Posting comments, and timed comments ("@ 0:05")
+
+Sending a comment (the send button, or Enter on a computer; Shift + Enter is a new line, and on a phone Enter stays a new line) empties the box at once and puts the comment in the list as "Posting…", with the count already up. When the server answers, the saved comment replaces it. If it does not go through, the comment stays on screen as "Failed to post" with **Retry** (nothing is retyped, the photo and timestamp are kept) and **Discard**. Pressing **Reply** fills the box with the author's `@name ` so you can start typing; it is ordinary text (you can delete it), separate from the @mention picker. Sending only that name does nothing.
+
+A comment on a video can carry an optional time: press **Add timestamp** under the box to tie it to the second the video is at (turn it off again with the same button). It shows as an amber `@ 0:05` badge, and pressing the badge jumps the video to that second. Comments without a time, and every comment posted before this, show no badge.
+
+1. Run `supabase/schema-phase25.sql` in the SQL editor **before** deploying this version. It is safe to run again: it adds one nullable column (`comments.clip_seconds`, empty for every existing comment) and two new functions, `add_comment_at` and `add_comment_with_media_at` (they call the existing `add_comment` / `add_comment_with_media`, which are not changed), and replaces `list_comments` with the same function plus that field. Until it is run, comments without a timestamp keep working, but a timed comment cannot be posted and the list does not carry the time.
+2. Then run `supabase/schema-phase26.sql` (also safe to run again, no table changes). It replaces `record_mentions` so that **a person gets one notification per comment**: someone named in a reply (for example the `@name` the Reply button fills in) gets only "mentioned you in a comment", not also "replied to your comment" or "commented on your post". Take the `@name` out of the reply and the normal reply notification is sent; name other people and each of them gets the mention while the author of the comment you answer still gets the reply, unless they are named too. A name added later by editing is not announced to someone already told about that comment. Until it is run, a prefilled reply notifies the author twice, as before.
 
 ### Settings
 

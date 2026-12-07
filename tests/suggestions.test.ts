@@ -121,5 +121,6 @@ test("suggest_profiles leaves out the right people, is read only, is for signed-
   assert.doesNotMatch(fn, /to anon/);
 
   const schema = read("supabase/schema.sql");
-  assert.ok(schema.endsWith(phase), "schema-phase24.sql is appended to schema.sql unchanged");
+  assert.ok(schema.includes(phase), "schema-phase24.sql is appended to schema.sql unchanged");
+  assert.ok(schema.indexOf(phase) < schema.indexOf("-- Phase 25:"), "phase 25 comes after phase 24");
 });
