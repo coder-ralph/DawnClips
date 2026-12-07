@@ -1,7 +1,7 @@
 "use client";
 
 import { useAuth } from "@clerk/nextjs";
-import { Eye, EyeOff, Flag, Heart, ImageOff, MessageCircle, MoreHorizontal, Pencil, Trash2 } from "lucide-react";
+import { Eye, EyeOff, Flag, Heart, ImageOff, MessageCircle, MoreHorizontal, Pencil, Trash2, TriangleAlert } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useId, useRef, useState } from "react";
 import { ReportDialog } from "@/components/feed/report-clip";
@@ -19,10 +19,12 @@ import { LinkedText } from "@/components/ui/linked-text";
 import { RelativeTime } from "@/components/ui/relative-time";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useToast } from "@/components/ui/toast";
+import { usePlayerController } from "@/components/video/player-context";
 import { commentLikeLabel } from "@/lib/a11y-labels";
 import { browserStorage, readHidden, withHidden, writeHidden } from "@/lib/hidden-comments";
 import { apiErrorMessage } from "@/lib/api-client";
 import { withLike, withLikeDefaults, withLikeState } from "@/lib/comment-likes";
+import { countAfterSave, formatClipTime, normalizeClipSeconds, replyPrefill, startsWithMention, withPostStatus, type PostStatus } from "@/lib/comment-posting";
 import { publishClipState, publishServerClipState } from "@/lib/clip-state";
 import { mergeServerComments, revealAfterSync } from "@/lib/comment-sync";
 import { commentImagePrepare, prepareImage, type PreparedImage } from "@/lib/image-prepare";
@@ -41,6 +43,11 @@ type Comment = {
   created_at: string;
   /** Set only when the text was changed after it was posted. */
   edited_at?: string | null;
+  /** Whole seconds into the clip for a timed comment ("@ 0:05"); null or missing for an ordinary comment. */
+  clip_seconds?: number | null;
+  /** Only on this device, for a comment that has not been saved yet: on its way, or it did not go through. */
+  post_status?: PostStatus;
+  post_error?: string;
   deleted: boolean;
   is_own: boolean;
   likes_count: number;
@@ -53,6 +60,9 @@ type Comment = {
 };
 
 type Attachment = CommentAttachment & { token: number; mediaId?: string; width: number; height: number; error?: string; image: PreparedImage };
+
+/** What is needed to send (or send again) a comment that is on screen but not saved yet. */
+type Outgoing = { parentId: string | null; text: string; attached: Attachment | null; seconds: number | null };
 
 export type CommentViewer = { username: string; displayName: string; avatarUrl: string | null };
 
@@ -107,8 +117,15 @@ export function CommentSection({
   const [justAdded, setJustAdded] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState(false);
-  const [pending, setPending] = useState(false);
   const [reloadKey, setReloadKey] = useState(0);
+  // The player of this clip (null under a photo post): read when a comment is timed, and jumped by a comment's time badge.
+  const player = usePlayerController();
+  // The second the new comment is tied to ("@ 0:05"), frozen when the person turns it on; null for an ordinary comment.
+  const [stamp, setStamp] = useState<number | null>(null);
+  // Everything needed to send a comment again, by its temporary id, for as long as it is on screen unsaved.
+  const outgoing = useRef(new Map<string, Outgoing>());
+  // Comments whose request is running (a second press of Retry cannot send a second request), and how many there are.
+  const sending = useRef(new Set<string>());
   const tempCounter = useRef(0);
   // The image being attached to each composer ("new" for the main box, "reply-<id>" for a reply), and the large view.
   const [attachments, setAttachments] = useState<Record<string, Attachment>>({});
@@ -239,6 +256,7 @@ export function CommentSection({
   // viewer never shows a preview whose file has been released or an id the server may have swept. Uploads still in
   // flight are invalidated here and delete themselves when they finish.
   useEffect(() => {
+    const unsent = outgoing.current;
     return () => {
       const left = Object.values(attachmentsRef.current);
       attachmentsRef.current = {};
@@ -247,6 +265,14 @@ export function CommentSection({
         URL.revokeObjectURL(item.previewUrl);
         if (item.mediaId) void fetch(`/api/comments/media/${item.mediaId}`, { method: "DELETE", keepalive: true }).catch(() => undefined);
       }
+      // A comment that did not go through keeps its photo for Retry; leaving the viewer lets that photo go as well. A comment
+      // still being sent is left alone: if it is saved, the photo belongs to it.
+      for (const [id, item] of unsent) {
+        if (commentsRef.current.find((entry) => entry.id === id)?.post_status !== "failed" || !item.attached) continue;
+        URL.revokeObjectURL(item.attached.previewUrl);
+        if (item.attached.mediaId) void fetch(`/api/comments/media/${item.attached.mediaId}`, { method: "DELETE", keepalive: true }).catch(() => undefined);
+      }
+      unsent.clear();
       if (left.length > 0) {
         setAttachments({});
         setAttachmentErrors({});
@@ -347,17 +373,49 @@ export function CommentSection({
     dropAttachment(key, { deleteUpload: true });
   }
 
-  async function submit(parentId: string | null, text: string, key: string) {
+  /** Takes the photo out of a box without deleting it or letting go of its preview: it now belongs to the comment being sent. */
+  function detachAttachment(key: string) {
+    const { [key]: _gone, ...rest } = attachmentsRef.current;
+    void _gone;
+    attachmentsRef.current = rest;
+    setAttachments((current) => {
+      const next = { ...current };
+      delete next[key];
+      return next;
+    });
+  }
+
+  function toggleStamp() {
+    if (stamp !== null) {
+      setStamp(null);
+      return;
+    }
+    const at = normalizeClipSeconds(player?.current?.currentTime());
+    if (at !== null) setStamp(at);
+  }
+
+  /**
+   * The box is emptied and the comment appears in the list at once, as "Posting…" (and the count goes up). The request then
+   * runs on its own: success swaps in the saved comment, failure keeps the comment on screen as "Failed to post" with Retry,
+   * so what was written is never lost.
+   */
+  function submit(parentId: string | null, text: string, key: string) {
     const trimmed = text.trim();
     const attached = attachments[key]?.state === "ready" ? attachments[key] : null;
-    if ((!trimmed && !attached) || pending) return;
+    if (!trimmed && !attached) return;
+    // A reply that is only the @name filled in by Reply has nothing to say yet.
+    const answered = parentId ? comments.find((item) => item.id === parentId) : null;
+    if (!attached && answered && trimmed === replyPrefill(answered.username).trim()) return;
     tempCounter.current += 1;
     const tempId = `temp-${tempCounter.current}`;
+    const seconds = parentId ? null : stamp;
     const optimistic: Comment = {
       id: tempId,
       parent_id: parentId,
       content: trimmed,
       created_at: new Date().toISOString(),
+      clip_seconds: seconds,
+      post_status: "posting",
       deleted: false,
       is_own: true,
       likes_count: 0,
@@ -367,27 +425,59 @@ export function CommentSection({
       avatar_url: viewer?.avatarUrl ?? null,
       media: attached?.mediaId ? { id: attached.mediaId, width: attached.width, height: attached.height, url: attached.previewUrl } : null,
     };
+    outgoing.current.set(tempId, { parentId, text: trimmed, attached, seconds });
+    // The box is ready for the next comment right now, not when the server answers.
+    if (parentId) {
+      setReplyText("");
+      setReplyTo(null);
+    } else {
+      setContent("");
+      setStamp(null);
+    }
+    if (attached) detachAttachment(key);
+    setAttachmentError(key, "");
     setComments((current) => [...current, optimistic]);
     setJustAdded(tempId);
     // A reply the person just wrote must be in view, so the whole conversation it joins opens.
     const rootId = parentId ? threadRootId(comments, parentId) : null;
     if (rootId) setShown((current) => ({ ...current, [rootId]: Infinity }));
     setCount((value) => value + 1);
-    setPending(true);
+    void send(tempId);
+  }
+
+  /** Sends the comment with this temporary id (the first time, or again after "Retry"). One request per comment at a time. */
+  async function send(tempId: string) {
+    const entry = outgoing.current.get(tempId);
+    if (!entry || sending.current.has(tempId)) return;
+    sending.current.add(tempId);
+    const { parentId, text, attached, seconds } = entry;
     const endMutation = tracker.begin();
+    const fail = (message: string, lostImage: boolean) => {
+      // Not saved: it no longer counts, and stays on screen to be sent again or discarded.
+      if (lostImage) outgoing.current.set(tempId, { ...entry, attached: null });
+      setComments((current) => withPostStatus(lostImage ? current.map((item) => (item.id === tempId ? { ...item, media: null } : item)) : current, tempId, "failed", message));
+      setCount((value) => Math.max(0, value - 1));
+    };
     try {
       const response = await fetch(`/api/clips/${clipId}/comments`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ content: trimmed, parentId, ...(attached?.mediaId ? { mediaId: attached.mediaId } : {}) }),
+        body: JSON.stringify({ content: text, parentId, ...(attached?.mediaId ? { mediaId: attached.mediaId } : {}), ...(seconds !== null ? { clipSeconds: seconds } : {}) }),
       });
       if (!response.ok) {
-        setComments((current) => current.filter((item) => item.id !== tempId));
-        setCount((value) => Math.max(0, value - 1));
+        const message = await apiErrorMessage(response, "Could not post the comment.");
         // The server deletes the image only when the comment was refused for good; for a busy or unreachable server it
-        // keeps it, and so does the box, so Send can simply be pressed again. The text stays either way.
-        if (attached && !isRetryableCommentFailure(response.status)) dropAttachment(key, { deleteUpload: false });
-        toast(await apiErrorMessage(response, "Could not post the comment."), "error");
+        // keeps it, so Retry sends it again. A photo that is gone is not sent: with no text there is nothing left to send.
+        const lostImage = Boolean(attached) && !isRetryableCommentFailure(response.status);
+        if (lostImage) URL.revokeObjectURL(attached!.previewUrl);
+        if (lostImage && !text) {
+          outgoing.current.delete(tempId);
+          setComments((current) => current.filter((item) => item.id !== tempId));
+          setCount((value) => Math.max(0, value - 1));
+        } else {
+          fail(lostImage ? `${message} The photo was not attached; Retry posts the text only.` : message, lostImage);
+        }
+        toast(message, "error");
         return;
       }
       const saved = (await response.json()) as {
@@ -396,30 +486,51 @@ export function CommentSection({
         parent_id: string | null;
         created_at: string;
         comments_count: number;
+        clip_seconds?: number | null;
         media?: Comment["media"];
       };
+      outgoing.current.delete(tempId);
       setComments((current) =>
         current.some((item) => item.id === saved.id)
           ? current.filter((item) => item.id !== tempId)
-          : current.map((item) => (item.id === tempId ? { ...optimistic, ...saved, media: saved.media ?? null, is_own: true, deleted: false } : item)),
+          : withPostStatus(
+              current.map((item) => (item.id === tempId ? { ...item, ...saved, clip_seconds: normalizeClipSeconds(saved.clip_seconds ?? seconds), media: saved.media ?? null, is_own: true, deleted: false } : item)),
+              saved.id,
+              undefined,
+            ),
       );
-      setCount(saved.comments_count);
+      // The server's total does not include the other comments still on their way from this device.
+      const others = [...sending.current].filter((id) => id !== tempId).length;
+      setCount(countAfterSave(saved.comments_count, others));
       // The image is now part of the comment (shown from its signed URL), so the local preview is let go.
-      dropAttachment(key, { deleteUpload: false });
-      if (parentId) {
-        setReplyText("");
-        setReplyTo(null);
-      } else {
-        setContent("");
-      }
+      if (attached) URL.revokeObjectURL(attached.previewUrl);
     } catch {
       // Nothing is known about whether the server saw the request, so the image is kept for another try.
-      setComments((current) => current.filter((item) => item.id !== tempId));
-      setCount((value) => Math.max(0, value - 1));
+      fail("Check your connection and try again.", false);
       toast("Could not post the comment. Check your connection.", "error");
     } finally {
       endMutation();
-      setPending(false);
+      sending.current.delete(tempId);
+    }
+  }
+
+  /** Sends a comment that did not go through again, from what was kept: nothing is retyped. */
+  function retryPost(tempId: string) {
+    if (sending.current.has(tempId) || !outgoing.current.has(tempId)) return;
+    setComments((current) => withPostStatus(current, tempId, "posting"));
+    setCount((value) => value + 1);
+    void send(tempId);
+  }
+
+  /** Gives up on a comment that did not go through. Its photo, uploaded but never posted, is deleted from storage. */
+  function discardPost(tempId: string) {
+    const entry = outgoing.current.get(tempId);
+    if (sending.current.has(tempId)) return;
+    outgoing.current.delete(tempId);
+    setComments((current) => current.filter((item) => item.id !== tempId));
+    if (entry?.attached) {
+      URL.revokeObjectURL(entry.attached.previewUrl);
+      if (entry.attached.mediaId) void fetch(`/api/comments/media/${entry.attached.mediaId}`, { method: "DELETE" }).catch(() => undefined);
     }
   }
 
@@ -564,16 +675,20 @@ export function CommentSection({
     const visible = thread.slice(0, shown[comment.id] ?? 0);
     const hasThread = thread.length > 0;
     const canAct = !comment.id.startsWith("temp-");
+    const stampAt = normalizeClipSeconds(comment.clip_seconds);
+    const posting = comment.post_status === "posting";
+    const failed = comment.post_status === "failed";
     const avatar = depth === 0 ? 36 : 28;
     // A reply to another reply starts with that person's @name, because it sits in the same list as the reply it answers.
     const answered = depth > 0 && comment.parent_id ? byId.get(comment.parent_id) : undefined;
-    const mention = answered?.parent_id ? answered : null;
+    // (Not when the text already starts with it: Reply puts the @name in the box, and it is written into the comment.)
+    const mention = answered?.parent_id && !startsWithMention(comment.content, answered.username) ? answered : null;
     // Only other people's comments can be hidden, and only by a signed-in viewer (the choice is kept per account).
     const isHidden = Boolean(isSignedIn) && !comment.is_own && hiddenIds.includes(comment.id);
     const menuButtonClass = "flex h-8 w-8 items-center justify-center rounded-full text-muted hover:bg-hover hover:text-foreground focus-visible:outline-2 focus-visible:outline-accent-text";
     return (
       <li key={comment.id} data-comment-id={comment.id} className={cn(depth > 0 && "thread-reply")}>
-        <div className={cn("relative flex gap-3", depth === 0 ? "px-4 pt-3 md:px-5" : "pt-3", depth === 0 && !hasThread && "pb-3")}>
+        <div aria-busy={posting || undefined} className={cn("relative flex gap-3", depth === 0 ? "px-4 pt-3 md:px-5" : "pt-3", depth === 0 && !hasThread && "pb-3")}>
           {fresh[comment.id] ? (
             <FreshBar
               onDone={() =>
@@ -592,7 +707,7 @@ export function CommentSection({
             </ProfileHoverLink>
             {hasThread || replyTo === comment.id ? <span className="mt-2 w-0.5 flex-1 rounded-full bg-line" /> : null}
           </div>
-          <div className="min-w-0 flex-1">
+          <div className={cn("min-w-0 flex-1 transition-opacity", posting && "opacity-60")}>
             {isHidden ? (
               <div className="flex items-center gap-1">
                 <p className="rounded-full bg-card px-3 py-1.5 text-sm text-muted">This comment was hidden.</p>
@@ -615,7 +730,33 @@ export function CommentSection({
               <div className="flex items-start justify-between gap-2">
                 <p className="min-w-0 text-sm leading-5">
                   <ProfileHoverLink username={comment.username} href={`/profile/${comment.username}`} className="font-semibold hover:underline">{comment.display_name}</ProfileHoverLink>
-                  <span className="text-muted"> · <RelativeTime value={comment.created_at} />{comment.edited_at ? " · Edited" : ""}</span>
+                  {stampAt !== null ? (
+                    <>
+                      {" "}
+                      <span className="inline-block align-baseline">
+                        {player ? (
+                          <button
+                            type="button"
+                            onClick={() => player.current?.seek(stampAt)}
+                            aria-label={`Jump to ${formatClipTime(stampAt)} in the video`}
+                            title={`Jump to ${formatClipTime(stampAt)}`}
+                            className="rounded-full bg-accent-soft px-2 py-0.5 text-xs font-semibold tabular-nums text-accent-text hover:brightness-110 focus-visible:outline-2 focus-visible:outline-accent-text"
+                          >
+                            @ {formatClipTime(stampAt)}
+                          </button>
+                        ) : (
+                          <span className="rounded-full bg-accent-soft px-2 py-0.5 text-xs font-semibold tabular-nums text-accent-text">@ {formatClipTime(stampAt)}</span>
+                        )}
+                      </span>
+                    </>
+                  ) : null}
+                  {posting ? (
+                    <span className="text-muted"> · Posting…</span>
+                  ) : failed ? (
+                    <span className="font-medium text-danger"> · Failed to post</span>
+                  ) : (
+                    <span className="text-muted"> · <RelativeTime value={comment.created_at} />{comment.edited_at ? " · Edited" : ""}</span>
+                  )}
                 </p>
                 {canAct && comment.is_own && editing !== comment.id ? (
                   <span data-comment-menu={comment.id} className="shrink-0">
@@ -709,6 +850,18 @@ export function CommentSection({
                 <LinkPreviewCard text={comment.content} enabled={Boolean(isSignedIn)} />
               </>
             )}
+            {failed ? (
+              <div role="alert" className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
+                <TriangleAlert aria-hidden="true" className="h-4 w-4 shrink-0 text-danger" />
+                {comment.post_error ? <span className="text-muted">{comment.post_error}</span> : null}
+                <button type="button" onClick={() => retryPost(comment.id)} className="rounded-full border px-3 py-1 font-medium hover:bg-hover focus-visible:outline-2 focus-visible:outline-accent-text">
+                  Retry
+                </button>
+                <button type="button" onClick={() => discardPost(comment.id)} className="rounded-full px-2 py-1 font-medium text-muted hover:bg-hover hover:text-foreground focus-visible:outline-2 focus-visible:outline-accent-text">
+                  Discard
+                </button>
+              </div>
+            ) : null}
             {canAct && editing !== comment.id && !isHidden ? (
               <div className="-ml-2 mt-0.5 flex flex-wrap items-center text-xs">
                 <button
@@ -727,7 +880,7 @@ export function CommentSection({
                   {comment.likes_count > 0 ? <span id={`${countIdBase}-${comment.id}`}>{formatCount(comment.likes_count)}</span> : null}
                 </button>
                 {isSignedIn ? (
-                  <button type="button" onClick={() => { dropAttachment(`reply-${replyTo ?? ""}`, { deleteUpload: true }); setReplyTo(replyTo === comment.id ? null : comment.id); setReplyText(""); }} className="action-btn">
+                  <button type="button" onClick={() => { dropAttachment(`reply-${replyTo ?? ""}`, { deleteUpload: true }); setReplyTo(replyTo === comment.id ? null : comment.id); setReplyText(comment.is_own ? "" : replyPrefill(comment.username)); }} className="action-btn">
                     <MessageCircle aria-hidden="true" className="h-4 w-4" /> Reply
                   </button>
                 ) : null}
@@ -741,8 +894,9 @@ export function CommentSection({
                   placeholder={`Reply to ${comment.display_name}…`}
                   value={replyText}
                   onChange={setReplyText}
-                  onSubmit={() => void submit(comment.id, replyText, `reply-${comment.id}`)}
-                  pending={pending}
+                  onSubmit={() => submit(comment.id, replyText, `reply-${comment.id}`)}
+                  pending={false}
+                  blank={replyPrefill(comment.is_own ? "" : comment.username)}
                   maxLength={MAX_LENGTH}
                   submitLabel="Post reply"
                   autoFocus
@@ -801,8 +955,8 @@ export function CommentSection({
               placeholder="Add a comment…"
               value={content}
               onChange={setContent}
-              onSubmit={() => void submit(null, content, "new")}
-              pending={pending}
+              onSubmit={() => submit(null, content, "new")}
+              pending={false}
               maxLength={MAX_LENGTH}
               submitLabel="Post comment"
               attachment={attachments.new ?? null}
@@ -810,6 +964,7 @@ export function CommentSection({
               onPickImage={(file) => void pickImage("new", file)}
               onRemoveImage={() => removeImage("new")}
               onRetryImage={() => retryImage("new")}
+              timestamp={player ? { seconds: stamp, onToggle: toggleStamp } : undefined}
             />
           </div>
         </div>

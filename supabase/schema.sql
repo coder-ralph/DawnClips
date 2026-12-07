@@ -8442,3 +8442,286 @@ $$;
 
 revoke all on function public.suggest_profiles(integer) from public;
 grant execute on function public.suggest_profiles(integer) to authenticated;
+
+-- Phase 25: optional timestamps on comments ("@ 0:05"), clicked to jump the video to that second.
+-- Run after schema-phase24.sql, BEFORE deploying this version. Safe to run more than once.
+--
+--   comments.clip_seconds   new, nullable, whole seconds into the clip (0 to 86400). Every existing comment keeps null,
+--                           which is "not timed": it shows no badge, exactly as before. Nothing is rewritten or deleted.
+--   add_comment_at, add_comment_with_media_at
+--                           new. They post a comment exactly like add_comment and add_comment_with_media (same checks,
+--                           notifications, mentions and counts: they call them) and record the second. The two existing
+--                           functions are NOT changed, so a comment without a timestamp is posted the way it always was,
+--                           and running an older phase file again cannot make a call ambiguous.
+--   list_comments           replaced with its phase 17 definition plus 'clip_seconds' on every comment (null when not timed).
+--
+-- A value outside 0 to 86400 is refused as an invalid comment.
+
+alter table public.comments
+  add column if not exists clip_seconds integer
+  constraint comments_clip_seconds_range check (clip_seconds is null or clip_seconds between 0 and 86400);
+
+-- The time is handed to the insert inside add_comment through a setting that lasts only for this transaction, so the
+-- comment is written once, already timed (not inserted and then updated, which other open pages would see as two changes).
+create or replace function public.apply_clip_seconds()
+returns trigger
+language plpgsql
+set search_path = public
+as $$
+declare
+  raw text := nullif(current_setting('dawnclips.clip_seconds', true), '');
+begin
+  if raw is not null then
+    new.clip_seconds := raw::integer;
+  end if;
+  return new;
+end;
+$$;
+
+drop trigger if exists comments_apply_clip_seconds on public.comments;
+create trigger comments_apply_clip_seconds
+  before insert on public.comments
+  for each row execute function public.apply_clip_seconds();
+
+create or replace function public.add_comment_at(target uuid, parent uuid, body text, at_seconds integer)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  result jsonb;
+begin
+  if at_seconds is null or at_seconds < 0 or at_seconds > 86400 then
+    raise exception 'invalid comment' using errcode = '22023';
+  end if;
+  perform set_config('dawnclips.clip_seconds', at_seconds::text, true);
+  result := public.add_comment(target, parent, body);
+  perform set_config('dawnclips.clip_seconds', '', true);
+  return result || jsonb_build_object('clip_seconds', at_seconds);
+end;
+$$;
+
+create or replace function public.add_comment_with_media_at(target uuid, parent uuid, body text, media uuid, at_seconds integer)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  result jsonb;
+begin
+  if at_seconds is null or at_seconds < 0 or at_seconds > 86400 then
+    raise exception 'invalid comment' using errcode = '22023';
+  end if;
+  perform set_config('dawnclips.clip_seconds', at_seconds::text, true);
+  result := public.add_comment_with_media(target, parent, body, media);
+  perform set_config('dawnclips.clip_seconds', '', true);
+  return result || jsonb_build_object('clip_seconds', at_seconds);
+end;
+$$;
+
+create or replace function public.list_comments(target uuid)
+returns jsonb
+language plpgsql
+stable
+security definer
+set search_path = public
+as $$
+declare
+  viewer uuid := public.requesting_profile_id();
+begin
+  if viewer is null then
+    if not public.clip_is_visible(target, null, true) then
+      return '[]'::jsonb;
+    end if;
+  elsif not exists (select 1 from public.clips where id = target and user_id = viewer)
+    and not public.clip_is_visible(target, viewer, true) then
+    return '[]'::jsonb;
+  end if;
+
+  return coalesce((
+    select jsonb_agg(jsonb_build_object(
+      'id', c.id,
+      'parent_id', c.parent_id,
+      'content', case when c.deleted_at is null or c.user_id = viewer then c.content else null end,
+      'created_at', c.created_at,
+      'updated_at', c.updated_at,
+      'edited_at', c.edited_at,
+      'clip_seconds', c.clip_seconds,
+      'deleted', c.deleted_at is not null,
+      'is_own', c.user_id = viewer,
+      'user_id', p.id,
+      'username', p.username,
+      'display_name', p.display_name,
+      'avatar_url', p.avatar_url,
+      'likes_count', (select count(*) from public.comment_likes l where l.comment_id = c.id),
+      'liked', viewer is not null and exists (
+        select 1 from public.comment_likes l where l.comment_id = c.id and l.user_id = viewer
+      ),
+      'media', (
+        select jsonb_build_object('id', m.id, 'width', m.width, 'height', m.height, 'mime_type', m.mime_type)
+        from public.comment_media m
+        where m.comment_id = c.id and m.status = 'attached'
+      )
+    ) order by c.created_at)
+    from public.comments c
+    join public.profiles p on p.id = c.user_id
+    join public.clips clip on clip.id = c.clip_id
+    left join public.comments parent on parent.id = c.parent_id
+    where c.clip_id = target
+      and (c.deleted_at is null or c.user_id = viewer)
+      and (
+        c.user_id = viewer
+        or exists (
+          select 1 from public.profile_settings s
+          where s.profile_id = c.user_id and s.show_comments
+        )
+        or exists (select 1 from public.clips cl where cl.id = target and cl.user_id = viewer)
+      )
+      and (viewer is null or not public.users_are_blocked(c.user_id, viewer))
+      and (
+        c.user_id = viewer
+        or not exists (
+          select 1 from public.profile_controls r
+          where r.kind = 'restrict' and r.target_id = c.user_id and r.owner_id in (clip.user_id, parent.user_id)
+        )
+        or exists (
+          select 1 from public.profile_controls r
+          where r.kind = 'restrict' and r.target_id = c.user_id and r.owner_id = viewer
+        )
+      )
+  ), '[]'::jsonb);
+end;
+$$;
+
+revoke all on function public.add_comment_at(uuid, uuid, text, integer) from public;
+grant execute on function public.add_comment_at(uuid, uuid, text, integer) to authenticated;
+revoke all on function public.add_comment_with_media_at(uuid, uuid, text, uuid, integer) from public;
+grant execute on function public.add_comment_with_media_at(uuid, uuid, text, uuid, integer) to authenticated;
+revoke all on function public.list_comments(uuid) from public;
+grant execute on function public.list_comments(uuid) to anon, authenticated;
+
+-- Phase 26: one notification per person for a reply. Someone named in a reply is told "mentioned you in a comment" and
+-- not also "replied to your comment" (or "commented on your post").
+-- Run after schema-phase25.sql, BEFORE deploying this version. Safe to run more than once. No table or column changes.
+--
+-- Until now a reply that began with the author's @name (which the Reply button now fills in) told that author twice: once
+-- for the reply and once for the mention. Now, for each comment:
+--   * a person named in it gets only the mention notification, even when they are also the author of the comment it
+--     answers or the owner of the post;
+--   * everyone else keeps the notification they always got (the reply, or the comment on their post);
+--   * if the @name is taken out of the reply, nobody is named and the normal reply notification is sent as before.
+-- A name added to a comment later by editing it is not announced to someone who was already told about that comment
+-- (the reply or comment notification they received when it was posted), so nobody is told twice by an edit either.
+--
+-- record_mentions is the only function replaced: it is phase 21's definition with the two rules above added. add_comment,
+-- add_comment_with_media, their timed versions and edit_comment are not changed and still call it.
+
+create or replace function public.record_mentions(kind text, target uuid)
+returns integer
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  author uuid;
+  body text;
+  on_clip uuid;
+  clip_ref uuid;
+  comment_ref uuid;
+  comment_at timestamptz;
+  handles text[];
+  person record;
+  created uuid;
+  added integer := 0;
+  sent boolean;
+begin
+  if kind = 'clip' then
+    -- Only a published post announces its mentions, and only its description can mention someone.
+    select c.user_id, c.description, c.id into author, body, clip_ref
+    from public.clips c
+    where c.id = target and c.status = 'published';
+    on_clip := clip_ref;
+  elsif kind = 'comment' then
+    select cm.user_id, cm.content, cm.clip_id, cm.id, cm.created_at into author, body, on_clip, comment_ref, comment_at
+    from public.comments cm
+    where cm.id = target and cm.deleted_at is null;
+  else
+    return 0;
+  end if;
+  if author is null then
+    return 0;
+  end if;
+
+  handles := public.extract_mention_handles(body);
+  if coalesce(array_length(handles, 1), 0) = 0 then
+    return 0;
+  end if;
+
+  for person in
+    select p.id
+    from public.profiles p
+    where p.username = any(handles)
+      and p.id <> author
+      and p.deleted_at is null
+      and p.deletion_status = 'active'
+    order by array_position(handles, p.username)
+    limit 10
+  loop
+    -- Someone who cannot open the post (it is private, or they are blocked) is neither told nor recorded.
+    if not public.clip_is_visible(on_clip, person.id, true) then
+      continue;
+    end if;
+    created := null;
+    if kind = 'clip' then
+      insert into public.content_mentions (clip_id, mentioned_id, author_id)
+      values (clip_ref, person.id, author)
+      on conflict do nothing
+      returning id into created;
+    else
+      insert into public.content_mentions (comment_id, mentioned_id, author_id)
+      values (comment_ref, person.id, author)
+      on conflict do nothing
+      returning id into created;
+    end if;
+    if created is null then
+      continue;
+    end if;
+    added := added + 1;
+
+    if kind = 'clip' then
+      perform public.notify_user(person.id, author, 'mention_post', target);
+      continue;
+    end if;
+
+    if comment_at = now() then
+      -- The comment is being posted in this very transaction, so the reply / comment notification that add_comment just
+      -- sent this person is still here. Tell them about the mention instead, and only drop the other one once the
+      -- mention really was sent (a person's settings or a block can keep any notification quiet).
+      perform public.notify_user(person.id, author, 'mention_comment', target);
+      select exists (
+        select 1 from public.notifications n
+        where n.recipient_id = person.id and n.actor_id = author and n.type = 'mention_comment'
+          and n.reference_id = target and n.created_at >= comment_at
+      ) into sent;
+      if sent then
+        delete from public.notifications n
+        where n.recipient_id = person.id and n.actor_id = author
+          and n.type in ('reply', 'comment') and n.reference_id = on_clip and n.created_at >= comment_at;
+      end if;
+    elsif not exists (
+      -- Added by an edit: someone already told about this comment (by its reply or comment notification) is not told again.
+      select 1 from public.notifications n
+      where n.recipient_id = person.id and n.actor_id = author
+        and n.type in ('reply', 'comment') and n.reference_id = on_clip and n.created_at >= comment_at
+    ) then
+      perform public.notify_user(person.id, author, 'mention_comment', target);
+    end if;
+  end loop;
+  return added;
+end;
+$$;
+
+revoke all on function public.record_mentions(text, uuid) from public, anon, authenticated;
+grant execute on function public.record_mentions(text, uuid) to service_role;

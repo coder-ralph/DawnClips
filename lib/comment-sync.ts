@@ -10,6 +10,8 @@ type Row = {
   content: string | null;
   created_at: string;
   edited_at?: string | null;
+  /** Whole seconds into the clip for a timed comment; null or missing for an ordinary one. */
+  clip_seconds?: number | null;
   deleted: boolean;
   is_own: boolean;
   likes_count: number;
@@ -28,6 +30,7 @@ function same(a: Row, b: Row) {
     a.parent_id === b.parent_id &&
     a.content === b.content &&
     (a.edited_at ?? null) === (b.edited_at ?? null) &&
+    (a.clip_seconds ?? null) === (b.clip_seconds ?? null) &&
     a.deleted === b.deleted &&
     a.is_own === b.is_own &&
     a.likes_count === b.likes_count &&

@@ -31,11 +31,17 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
   const allowed = await supabase?.rpc("consume_rate_limit", { action: "comment", max_hits: 20, window_seconds: 60 });
   if (allowed && allowed.data !== true) return Response.json({ error: "Too many comments. Slow down." }, { status: 429 });
 
+  // A timed comment goes through the "_at" version of the function; a comment without a timestamp calls the very same
+  // function as always, so nothing about ordinary comments depends on the timestamp feature.
+  const at = typeof parsed.data.clipSeconds === "number" ? parsed.data.clipSeconds : null;
+  const timed = at === null ? {} : { at_seconds: at };
+
   if (!parsed.data.mediaId) {
-    const result = await callSocial("add_comment", {
+    const result = await callSocial(at === null ? "add_comment" : "add_comment_at", {
       target: id,
       parent: parsed.data.parentId ?? null,
       body: parsed.data.content,
+      ...timed,
     });
     if (!result.ok) return Response.json({ error: result.error }, { status: result.status });
     return Response.json(result.data);
@@ -89,11 +95,12 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
     .neq("status", "attached");
   if (verified.error) return Response.json({ error: "Could not post the comment." }, { status: 500 });
 
-  const result = await callSocial<CommentRow & Record<string, unknown>>("add_comment_with_media", {
+  const result = await callSocial<CommentRow & Record<string, unknown>>(at === null ? "add_comment_with_media" : "add_comment_with_media_at", {
     target: id,
     parent: parsed.data.parentId ?? null,
     body: parsed.data.content,
     media: mediaId,
+    ...timed,
   });
   if (!result.ok) {
     if (isRetryableCommentFailure(result.status)) {

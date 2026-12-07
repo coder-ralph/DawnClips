@@ -22,7 +22,7 @@ export function socialError(error: { message?: string } | null) {
 }
 
 /** The actions that can create a notification. After one succeeds, anything waiting is delivered as a browser notification. */
-const notifyingActions = new Set(["set_like", "set_follow", "add_comment", "add_comment_with_media", "set_comment_like", "edit_comment", "edit_clip"]);
+const notifyingActions = new Set(["set_like", "set_follow", "add_comment", "add_comment_at", "add_comment_with_media", "add_comment_with_media_at", "set_comment_like", "edit_comment", "edit_clip"]);
 
 export async function callSocial<T>(name: string, args: Record<string, unknown>) {
   const supabase = createServerSupabaseClient();

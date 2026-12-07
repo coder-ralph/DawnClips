@@ -216,7 +216,7 @@ test("a comment mentions someone: told once, with the clip to open; own name and
   });
 });
 
-test("a reply can mention too, and the post owner is told about the comment and the mention separately", async (t) => {
+test("a reply can mention too; the owner, named in it, gets the mention and not also the reply (phase 26)", async (t) => {
   await withDb(t, async (db) => {
     const [owner, writer, ana] = [await newUser(db, "Host"), await newUser(db, "Writer"), await newUser(db, "Ana")];
     const clip = await newClip(db, owner);
@@ -224,7 +224,7 @@ test("a reply can mention too, and the post owner is told about the comment and 
     await comment(db, writer, clip, `@${ana.username} @${owner.username}`, top.id);
     assert.equal(await count(db, ana, "mention_comment"), 1);
     assert.equal(await count(db, owner, "mention_comment"), 1);
-    assert.equal(await count(db, owner, "reply"), 1);
+    assert.equal(await count(db, owner, "reply"), 0, "one notification per person: the mention replaces the reply");
   });
 });
 

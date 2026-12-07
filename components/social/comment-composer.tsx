@@ -1,10 +1,11 @@
 "use client";
 
-import { ArrowUp, AtSign, ImagePlus, Loader2, Smile, TriangleAlert, X } from "lucide-react";
+import { ArrowUp, AtSign, Clock, ImagePlus, Loader2, Smile, TriangleAlert, X } from "lucide-react";
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { MentionSuggestions } from "@/components/social/mention-suggestions";
 import { useMentionPicker } from "@/components/social/use-mention-picker";
 import { Button } from "@/components/ui/button";
+import { formatClipTime } from "@/lib/comment-posting";
 import { emojiGroups } from "@/lib/emoji";
 import { insertAtCursor } from "@/lib/text-insert";
 import { cn } from "@/lib/utils";
@@ -20,7 +21,13 @@ export type CommentAttachment = {
  * Comment box with the send button, a photo button, an @ button and an emoji picker inside it. Typing "@", or pressing the
  * @ button, lists people to mention (the same list as when writing a post); the choice is written into the text as "@username". One JPEG, PNG or WebP image can be
  * attached: it shows as a small preview with a remove button, and Send waits until it has finished uploading. The emoji are plain Unicode characters from the
- * device's own emoji font (no images, no package), inserted at the caret. Ctrl or Cmd + Enter sends.
+ * device's own emoji font (no images, no package), inserted at the caret. Enter sends (Shift + Enter starts a new line) on a
+ * device with a mouse or trackpad; on a touch screen Enter is a new line and the send button sends. Ctrl or Cmd + Enter
+ * always sends.
+ *
+ * The box is ready for the next comment the moment it is sent: the parent empties `value` right away and the comment shows
+ * in the list as "Posting…". `timestamp`, when given, offers the optional "@ 0:05" badge (the player's time, frozen when it
+ * is turned on) for a comment about a moment in the clip.
  */
 export function CommentComposer({
   id,
@@ -39,6 +46,8 @@ export function CommentComposer({
   onPickImage,
   onRemoveImage,
   onRetryImage,
+  timestamp,
+  blank,
 }: {
   id: string;
   label: string;
@@ -58,6 +67,10 @@ export function CommentComposer({
   onRemoveImage?: () => void;
   /** Uploads the same photo again after a failed upload. */
   onRetryImage?: () => void;
+  /** Offers the optional clip timestamp. `seconds` is null until it is turned on; `onToggle` turns it on (reading the player) or off. */
+  timestamp?: { seconds: number | null; onToggle: () => void };
+  /** Text that counts as nothing written yet (a reply's own "@name "), so Send waits for something more. */
+  blank?: string;
 }) {
   const fileInput = useRef<HTMLInputElement>(null);
   const textarea = useRef<HTMLTextAreaElement>(null);
@@ -68,7 +81,8 @@ export function CommentComposer({
   const picker = useMentionPicker({ value, onChange, textareaRef: textarea, disabled: pending, maxLength });
   const hasImage = attachment?.state === "ready";
   const imageBlocks = attachment?.state === "uploading" || attachment?.state === "failed";
-  const canSubmit = (value.trim().length > 0 || hasImage) && !imageBlocks && !pending;
+  const written = value.trim().length > 0 && value.trim() !== (blank ?? "").trim();
+  const canSubmit = (written || hasImage) && !imageBlocks && !pending;
 
   // The box is one line tall until the text wraps, then grows with it. Past the CSS max height it scrolls inside,
   // without a visible scrollbar.
@@ -90,6 +104,15 @@ export function CommentComposer({
     window.addEventListener("resize", fit);
     return () => window.removeEventListener("resize", fit);
   }, [fit]);
+
+  // A box that opens with text already in it (a reply starts with "@name ") is ready to type: the caret goes at the end.
+  useEffect(() => {
+    if (!autoFocus) return;
+    const node = textarea.current;
+    if (!node) return;
+    node.focus();
+    node.setSelectionRange(node.value.length, node.value.length);
+  }, [autoFocus]);
 
   // After an emoji is inserted the caret goes right behind it.
   useEffect(() => {
@@ -180,7 +203,10 @@ export function CommentComposer({
           }}
           onKeyDown={(event) => {
             if (picker.onKeyDown(event)) return;
-            if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) {
+            if (event.key !== "Enter" || event.nativeEvent.isComposing) return;
+            // Enter alone sends where there is a keyboard and a mouse; Shift + Enter is a new line. On a phone it stays a new line.
+            const plain = !event.shiftKey && !event.altKey && window.matchMedia("(pointer: fine)").matches;
+            if (event.ctrlKey || event.metaKey || plain) {
               event.preventDefault();
               submit();
             }
@@ -253,6 +279,32 @@ export function CommentComposer({
         </button>
       </div>
       </div>
+
+      {timestamp ? (
+        <div className="mt-1.5 flex items-center">
+          <button
+            type="button"
+            onClick={timestamp.onToggle}
+            aria-pressed={timestamp.seconds !== null}
+            aria-label={timestamp.seconds === null ? "Add timestamp: link this comment to the current time in the video" : `Remove timestamp ${formatClipTime(timestamp.seconds)}`}
+            title={timestamp.seconds === null ? "Link this comment to the current time in the video" : "Remove timestamp"}
+            className={cn(
+              "inline-flex min-h-7 items-center gap-1 rounded-full px-2.5 text-xs font-semibold tabular-nums focus-visible:outline-2 focus-visible:outline-accent-text",
+              timestamp.seconds === null ? "text-muted hover:bg-hover hover:text-foreground" : "bg-accent-soft text-accent-text hover:brightness-110",
+            )}
+          >
+            {timestamp.seconds === null ? (
+              <>
+                <Clock aria-hidden="true" className="h-3.5 w-3.5" /> Add timestamp
+              </>
+            ) : (
+              <>
+                @ {formatClipTime(timestamp.seconds)} <X aria-hidden="true" className="h-3 w-3" />
+              </>
+            )}
+          </button>
+        </div>
+      ) : null}
 
       {emojiOpen ? (
         <div id={panelId} role="group" aria-label="Emoji" className="mt-2 max-h-44 overflow-y-auto rounded-2xl border bg-background px-2 py-2">
