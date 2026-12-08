@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { auth } from "@clerk/nextjs/server";
 import { sweepStalePhotoPosts } from "@/lib/media-cleanup";
+import { refusedMentions } from "@/lib/mention-guard";
 import { ensureCurrentProfile } from "@/lib/profile";
 import { createUploadUrl, deleteObject, r2Configured } from "@/lib/r2";
 import { createAdminSupabaseClient } from "@/lib/supabase/admin";
@@ -29,6 +30,9 @@ export async function POST(request: Request) {
 
   const supabase = createServerSupabaseClient();
   if (!supabase) return Response.json({ error: "Supabase is not configured." }, { status: 503 });
+  // Naming someone who does not allow @mentions from you is refused before anything is reserved or counted.
+  const refused = await refusedMentions(supabase, parsed.data.description);
+  if (refused) return refused;
   // Clip rows are written with the service role: signed-in users cannot insert or change storage keys, status,
   // size or type themselves (supabase/schema-phase10.sql). Every write below is scoped to the verified owner.
   const admin = createAdminSupabaseClient();

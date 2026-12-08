@@ -51,7 +51,7 @@ Then, in the Clerk Dashboard:
 2. Open Authentication → Sign In / Providers → Add provider → Clerk, and paste the Clerk domain.
 3. Copy the project URL and the publishable/anon key into `.env.local`.
 4. Copy the service-role key into `SUPABASE_SERVICE_ROLE_KEY`. Never expose it to the browser.
-5. Run `schema.sql` in the SQL editor. If an older schema is already applied, run the `schema-phaseN.sql` files after the one you last applied, in order (the newest is `schema-phase26.sql`).
+5. Run `schema.sql` in the SQL editor. If an older schema is already applied, run the `schema-phaseN.sql` files after the one you last applied, in order (the newest is `schema-phase27.sql`).
 
 The SQL editor runs as the table owner and bypasses RLS. It does not prove the policies. Test as the Authenticated role.
 
@@ -174,6 +174,12 @@ A comment on a video can carry an optional time: press **Add timestamp** under t
 
 1. Run `supabase/schema-phase25.sql` in the SQL editor **before** deploying this version. It is safe to run again: it adds one nullable column (`comments.clip_seconds`, empty for every existing comment) and two new functions, `add_comment_at` and `add_comment_with_media_at` (they call the existing `add_comment` / `add_comment_with_media`, which are not changed), and replaces `list_comments` with the same function plus that field. Until it is run, comments without a timestamp keep working, but a timed comment cannot be posted and the list does not carry the time.
 2. Then run `supabase/schema-phase26.sql` (also safe to run again, no table changes). It replaces `record_mentions` so that **a person gets one notification per comment**: someone named in a reply (for example the `@name` the Reply button fills in) gets only "mentioned you in a comment", not also "replied to your comment" or "commented on your post". Take the `@name` out of the reply and the normal reply notification is sent; name other people and each of them gets the mention while the author of the comment you answer still gets the reply, unless they are named too. A name added later by editing is not announced to someone already told about that comment. Until it is run, a prefilled reply notifies the author twice, as before.
+
+### Who can @mention you (Settings → Privacy)
+
+**Allow @mentions from** has three choices: **Everyone** (the default, and what every existing account keeps), **People you follow** (only people *you* follow can @mention you) and **No one**. It applies to comments, replies, clip descriptions and photo posts. The rule lives in the database, so it holds for the website, the API and direct calls alike: a comment, an edited comment or an edited description that newly names someone who does not allow it is refused as a whole and nothing is saved, counted or sent. The person is told who ("@ana doesn't allow @mentions from you"); a comment keeps its text, photo and time, with **Edit** putting it back in the box. The @mention picker still lists such people, greyed out with "Doesn't allow @mentions", but cannot choose them. A name already recorded on a comment or post stays allowed when it is edited, blocked people are skipped without a message (the setting never reveals a block), and a post's description is checked when the upload starts (the publish step also never notifies or records someone who does not allow it).
+
+3. Run `supabase/schema-phase27.sql` in the SQL editor **before** deploying this version (after phases 25 and 26). It is safe to run again: one column with a default (`profile_settings.mention_policy`, `everyone`), three small functions and replacements of `record_mentions` and `mention_suggestions`. Until it is run, the setting cannot be saved to anything but Everyone (other settings still save) and nobody is restricted.
 
 ### Settings
 

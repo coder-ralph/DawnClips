@@ -46,14 +46,16 @@ export function MentionSuggestions({ picker, placement = "below", className }: {
                   id={picker.optionId(index)}
                   role="option"
                   aria-selected={index === picker.activeIndex}
+                  aria-disabled={person.canMention ? undefined : true}
                   // Keep focus in the text box so the tap is not lost to a blur.
                   onMouseDown={(event) => event.preventDefault()}
                   onClick={() => picker.choose(person)}
                   className={cn(
-                    "flex cursor-pointer items-center gap-3 px-4 py-2.5 transition-colors",
+                    "flex items-center gap-3 px-4 py-2.5 transition-colors",
+                    person.canMention ? "cursor-pointer" : "cursor-not-allowed opacity-60",
                     // The row the arrow keys are on (and Enter would choose) has the accent tint and bar; the row under
                     // the pointer has the neutral hover tint, so the two can be told apart.
-                    index === picker.activeIndex ? "bg-accent-soft shadow-[inset_3px_0_0_var(--accent)]" : "hover:bg-popover-hover",
+                    index === picker.activeIndex ? "bg-accent-soft shadow-[inset_3px_0_0_var(--accent)]" : person.canMention ? "hover:bg-popover-hover" : "",
                   )}
                 >
                   <Avatar src={person.avatarUrl} name={person.displayName} size={40} />
@@ -61,7 +63,7 @@ export function MentionSuggestions({ picker, placement = "below", className }: {
                     <span className="block truncate text-[15px] font-bold leading-5">{person.displayName}</span>
                     <span className="block truncate text-[13px] leading-5 text-muted">
                       @{person.username}
-                      {followers ? ` · ${followers}` : ""}
+                      {person.canMention ? (followers ? ` · ${followers}` : "") : " · Doesn't allow @mentions"}
                     </span>
                   </span>
                 </li>

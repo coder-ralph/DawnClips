@@ -16,6 +16,7 @@ import { PageHeader } from "@/components/ui/page-container";
 import { RouteLoading } from "@/components/ui/route-loading";
 import { siteConfig } from "@/config/site";
 import { normalizeLanguage, translate } from "@/lib/i18n";
+import { normalizeMentionPolicy } from "@/lib/mention-policy";
 import { ensureCurrentProfile } from "@/lib/profile";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
 
@@ -133,6 +134,7 @@ async function SettingsForms({ profileId, language }: { profileId: string; langu
             notifyComments: row.notify_comments,
             notifyReplies: row.notify_replies,
             notifyFollows: row.notify_follows,
+            mentionPolicy: normalizeMentionPolicy(row.mention_policy),
           }}
         />
       ) : (

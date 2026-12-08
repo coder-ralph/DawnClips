@@ -113,7 +113,7 @@ test("a comment that does not go through stays on screen to Retry or Discard, an
   assert.match(source, /function retryPost\(tempId: string\)/);
   assert.match(source, /function discardPost\(tempId: string\)/);
   assert.match(source, /Failed to post/);
-  assert.match(source, />\s*Retry\s*</);
+  assert.match(source, /\? "Edit" : "Retry"/);
   assert.match(source, />\s*Discard\s*</);
   // Retry puts the comment back to "Posting…" and counts it again.
   assert.match(source, /withPostStatus\(current, tempId, "posting"\)/);

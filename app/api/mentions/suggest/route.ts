@@ -2,12 +2,13 @@ import { auth } from "@clerk/nextjs/server";
 import { callSocial } from "@/lib/social";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
 
-type Suggestions = { scope: "none" | "following" | "all"; people: Array<{ id: string; username: string; display_name: string; avatar_url: string | null; following: boolean; followers: number | null }> };
+type Suggestions = { scope: "none" | "following" | "all"; people: Array<{ id: string; username: string; display_name: string; avatar_url: string | null; following: boolean; followers: number | null; can_mention?: boolean }> };
 
 /**
  * GET /api/mentions/suggest?q=… → who can be mentioned. An empty q is the people you follow; otherwise anyone whose
  * username or name starts with q (people you follow first). Only signed-in people can ask, every person is rate limited
- * (the box asks as they type), and the database leaves out yourself, blocked people and deleted accounts.
+ * (the box asks as they type), and the database leaves out yourself, blocked people and deleted accounts. `canMention` is false for someone whose
+ * "Allow @mentions from" setting does not include you: they are still listed (so you can see why), but cannot be chosen.
  */
 export async function GET(request: Request) {
   const { isAuthenticated } = await auth();
@@ -30,6 +31,8 @@ export async function GET(request: Request) {
         avatarUrl: person.avatar_url,
         following: person.following,
         followers: person.followers,
+        // Missing before the phase 27 SQL is run: everyone can be mentioned then, as before.
+        canMention: person.can_mention !== false,
       })),
     },
     { headers: { "Cache-Control": "private, no-store" } },
