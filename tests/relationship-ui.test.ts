@@ -60,8 +60,9 @@ test("clip menu: mute/restrict/unfollow only for other people, never next to a b
 
 test("mute and restrict items show state and flip the action", () => {
   const src = read("components/social/relationship-actions.tsx");
-  assert.match(src, /Unmute @/);
-  assert.match(src, /Unrestrict @/);
+  assert.match(src, /relationship\.muted \? "Unmute" : "Mute"/);
+  assert.match(src, /relationship\.restricted \? "Unrestrict" : "Restrict"/);
+  assert.match(src, /const who = named \? ` @\$\{username\}` : ""/, "the @name is added unless the menu is a post's");
   assert.match(src, /meta: relationship\.muted \? "Muted"/);
   assert.match(src, /meta: relationship\.restricted \? "Restricted"/);
   assert.match(src, /setMuted\(!relationship\.muted\)/);

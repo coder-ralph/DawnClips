@@ -1037,7 +1037,10 @@ export function VideoPlayer({
         if (event.pointerType !== "touch" || controlsVisibleRef.current) poke();
       }}
       className={cn(
-        "group relative overflow-hidden bg-black font-sans text-white outline-offset-2",
+        // `isolate`: everything inside (the corner speaker, the controls) is stacked within the player only. Without it the
+        // speaker's z-10 competed with the page's sticky headers (also z-10, earlier in the page) and painted over them while
+        // its video scrolled up underneath.
+        "group relative isolate overflow-hidden bg-black font-sans text-white outline-offset-2",
         viewer || fullscreen ? "h-full w-full" : "",
         fullscreen ? "flex items-center rounded-none" : viewer ? "" : bleed ? "rounded-none sm:rounded-xl" : "rounded-xl",
       )}

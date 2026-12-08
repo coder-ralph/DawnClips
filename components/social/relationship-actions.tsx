@@ -96,23 +96,29 @@ export function useRelationshipActions(profile: { id: string; username: string }
   return { relationship, patch, blocking, removing, setMuted, setRestricted, unfollow, removeFollower, setBlocked };
 }
 
-/** Mute / Unmute and Restrict / Unrestrict, with the current state shown on the right ("Muted", "Restricted"). */
+/**
+ * Mute / Unmute and Restrict / Unrestrict, with the current state shown on the right ("Muted", "Restricted"). A menu that
+ * belongs to one person's post leaves their @name out of the labels (`named: false`): the menu is already about that
+ * post, and the confirmation that follows an action still names them. A menu that is not about a post (a profile's) keeps it.
+ */
 export function muteRestrictItems(
   username: string,
   relationship: Relationship,
   actions: Pick<RelationshipActions, "setMuted" | "setRestricted">,
   separatorBefore = false,
+  { named = true }: { named?: boolean } = {},
 ): MenuItem[] {
+  const who = named ? ` @${username}` : "";
   return [
     {
-      label: relationship.muted ? `Unmute @${username}` : `Mute @${username}`,
+      label: `${relationship.muted ? "Unmute" : "Mute"}${who}`,
       icon: relationship.muted ? Volume2 : VolumeX,
       meta: relationship.muted ? "Muted" : undefined,
       separatorBefore,
       onSelect: () => void actions.setMuted(!relationship.muted),
     },
     {
-      label: relationship.restricted ? `Unrestrict @${username}` : `Restrict @${username}`,
+      label: `${relationship.restricted ? "Unrestrict" : "Restrict"}${who}`,
       icon: relationship.restricted ? ShieldCheck : ShieldAlert,
       meta: relationship.restricted ? "Restricted" : undefined,
       onSelect: () => void actions.setRestricted(!relationship.restricted),

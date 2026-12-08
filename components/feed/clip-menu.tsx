@@ -188,15 +188,15 @@ export function ClipMenu({
   } else if (isSignedIn) {
     // Blocked is the strongest state: nothing else is offered next to Unblock (the database ended any follow, mute and restrict).
     if (!relationship.blocked) {
-      items.push(...muteRestrictItems(username, relationship, actions, true));
+      items.push(...muteRestrictItems(username, relationship, actions, true, { named: false }));
       if (relationship.following) {
-        items.push({ label: `Unfollow @${username}`, icon: UserMinus, onSelect: () => void actions.unfollow() });
+        items.push({ label: "Unfollow", icon: UserMinus, onSelect: () => void actions.unfollow() });
       }
     }
     items.push(
       { label: photo ? "Report post" : "Report clip", icon: Flag, danger: true, separatorBefore: true, onSelect: () => setDialog("report") },
       {
-        label: relationship.blocked ? `Unblock @${username}` : `Block @${username}`,
+        label: relationship.blocked ? "Unblock" : "Block",
         icon: relationship.blocked ? Undo2 : Ban,
         danger: !relationship.blocked,
         onSelect: () => setDialog("block"),
