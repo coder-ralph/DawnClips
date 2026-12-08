@@ -33,19 +33,25 @@ export function startsWithMention(content: string | null | undefined, username: 
 /** Where a comment is in its trip to the server: `posting` while the request runs, `failed` after it did not go through. */
 export type PostStatus = "posting" | "failed";
 
-/** The same list with one comment's status (and failure note) changed. Other comments are the very same objects. */
-export function withPostStatus<T extends { id: string; post_status?: PostStatus; post_error?: string }>(
+/**
+ * The same list with one comment's status (and failure note) changed. Other comments are the very same objects.
+ * `refused` marks a failure that sending again cannot fix: the text names someone who does not allow @mentions from this
+ * person, so the comment offers Edit (the text goes back into the box) instead of Retry.
+ */
+export function withPostStatus<T extends { id: string; post_status?: PostStatus; post_error?: string; post_refused?: boolean }>(
   list: T[],
   id: string,
   status: PostStatus | undefined,
   error?: string,
+  refused?: boolean,
 ): T[] {
   return list.map((item) => {
     if (item.id !== id) return item;
-    const { post_status: _status, post_error: _error, ...rest } = item;
+    const { post_status: _status, post_error: _error, post_refused: _refused, ...rest } = item;
     void _status;
     void _error;
-    return { ...rest, ...(status ? { post_status: status } : {}), ...(error ? { post_error: error } : {}) } as T;
+    void _refused;
+    return { ...rest, ...(status ? { post_status: status } : {}), ...(error ? { post_error: error } : {}), ...(refused ? { post_refused: true } : {}) } as T;
   });
 }
 

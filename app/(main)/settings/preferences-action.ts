@@ -26,6 +26,7 @@ export async function updatePreferences(_state: { status: string; message?: stri
     notifyComments: formData.get("notifyComments") ?? "off",
     notifyReplies: formData.get("notifyReplies") ?? "off",
     notifyFollows: formData.get("notifyFollows") ?? "off",
+    mentionPolicy: formData.get("mentionPolicy") ?? undefined,
   });
   if (!parsed.success) return { status: "error", message: "Check the settings and try again." };
 
@@ -52,6 +53,15 @@ export async function updatePreferences(_state: { status: string; message?: stri
     notify_follows: flagValue(input.notifyFollows),
   }).eq("profile_id", profile.profile.id);
   if (updated.error) return { status: "error", message: "Could not save settings." };
+
+  // Saved on its own so every other setting still saves when this column is not there yet (supabase/schema-phase27.sql
+  // not run). The database refuses any value outside the three choices, and only the owner's own row can be changed.
+  if (input.mentionPolicy) {
+    const policy = await supabase.from("profile_settings").update({ mention_policy: input.mentionPolicy }).eq("profile_id", profile.profile.id);
+    // Before the SQL is run "Everyone" (the default every row already has) needs no saving, so it is not an error.
+    const columnMissing = policy.error?.code === "42703" || policy.error?.code === "PGRST204";
+    if (policy.error && !(columnMissing && input.mentionPolicy === "everyone")) return { status: "error", message: "Could not save the @mention setting." };
+  }
 
   const language = await supabase.from("profiles").update({ language: input.language }).eq("clerk_user_id", userId);
   if (language.error) return { status: "error", message: "Could not save language." };

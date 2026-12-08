@@ -2,7 +2,7 @@ import { auth } from "@clerk/nextjs/server";
 import { z } from "zod";
 import { commentImagesOf, deleteMediaEntries } from "@/lib/media-cleanup";
 import { ensureCurrentProfile } from "@/lib/profile";
-import { callSocial } from "@/lib/social";
+import { callSocial, failureBody } from "@/lib/social";
 import { r2Configured } from "@/lib/r2";
 import { createAdminSupabaseClient } from "@/lib/supabase/admin";
 import { commentEditSchema } from "@/lib/validations/social";
@@ -14,7 +14,7 @@ export async function PATCH(request: Request, context: { params: Promise<{ id: s
   const parsed = commentEditSchema.safeParse(await request.json().catch(() => null));
   if (!parsed.success) return Response.json({ error: parsed.error.issues[0]?.message ?? "Invalid comment." }, { status: 400 });
   const result = await callSocial("edit_comment", { target: id, body: parsed.data.content });
-  if (!result.ok) return Response.json({ error: result.error }, { status: result.status });
+  if (!result.ok) return Response.json(failureBody(result), { status: result.status });
   return Response.json(result.data);
 }
 

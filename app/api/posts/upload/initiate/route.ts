@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { auth } from "@clerk/nextjs/server";
 import { postMediaKey } from "@/lib/media";
 import { discardPhotoPost, sweepStalePhotoPosts } from "@/lib/media-cleanup";
+import { refusedMentions } from "@/lib/mention-guard";
 import { ensureCurrentProfile } from "@/lib/profile";
 import { createUploadUrl, r2Configured } from "@/lib/r2";
 import { createAdminSupabaseClient } from "@/lib/supabase/admin";
@@ -32,6 +33,9 @@ export async function POST(request: Request) {
 
   const supabase = createServerSupabaseClient();
   if (!supabase) return Response.json({ error: "Supabase is not configured." }, { status: 503 });
+  // Naming someone who does not allow @mentions from you is refused before anything is reserved or counted.
+  const refused = await refusedMentions(supabase, parsed.data.description);
+  if (refused) return refused;
   // Posts and their images are written with the service role, like clips: signed-in users cannot insert them or change
   // their status, type or size themselves. Every write below is scoped to the verified owner.
   const admin = createAdminSupabaseClient();

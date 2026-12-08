@@ -4,7 +4,7 @@ import { discardUnattachedCommentImage } from "@/lib/media-cleanup";
 import { verifyUploadedImage, withSignedCommentImage } from "@/lib/post-media";
 import { commentImageKey, isRetryableCommentFailure } from "@/lib/media";
 import { ensureCurrentProfile } from "@/lib/profile";
-import { callSocial } from "@/lib/social";
+import { callSocial, failureBody } from "@/lib/social";
 import { createAdminSupabaseClient } from "@/lib/supabase/admin";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
 import { commentBodySchema } from "@/lib/validations/social";
@@ -43,7 +43,7 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
       body: parsed.data.content,
       ...timed,
     });
-    if (!result.ok) return Response.json({ error: result.error }, { status: result.status });
+    if (!result.ok) return Response.json(failureBody(result), { status: result.status });
     return Response.json(result.data);
   }
 
@@ -103,6 +103,8 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
     ...timed,
   });
   if (!result.ok) {
+    // Naming someone who does not allow @mentions is fixed by editing the text, so the photo stays uploaded for the next try.
+    if (result.code === "mention_not_allowed") return Response.json(failureBody(result), { status: result.status });
     if (isRetryableCommentFailure(result.status)) {
       // The database could not take the comment right now. The image stays uploaded and verified, so pressing Send again
       // with the same photo works; nothing is deleted that the browser is still holding on to.
@@ -110,7 +112,7 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
     }
     // Rejected for good (not allowed, comment gone...): the image goes too, and the browser drops it as well.
     await discardUnattachedCommentImage(admin, ownerId, mediaId);
-    return Response.json({ error: result.error }, { status: result.status });
+    return Response.json(failureBody(result), { status: result.status });
   }
   return Response.json(await withSignedCommentImage(result.data));
 }

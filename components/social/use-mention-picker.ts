@@ -3,7 +3,7 @@
 import { type KeyboardEvent, type RefObject, useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { applyMention, findMentionTrigger, insertMentionStarter, type MentionTrigger } from "@/lib/mentions";
 
-export type MentionPerson = { id: string; username: string; displayName: string; avatarUrl: string | null; following: boolean; followers: number | null };
+export type MentionPerson = { id: string; username: string; displayName: string; avatarUrl: string | null; following: boolean; followers: number | null; canMention: boolean };
 type Answer = { scope: "none" | "following" | "all"; people: MentionPerson[] };
 
 const FOLLOWING_KEEP_MS = 60_000;
@@ -89,7 +89,8 @@ export function useMentionPicker({
 
   const choose = useCallback(
     (person: MentionPerson) => {
-      if (!trigger) return;
+      // Someone who does not allow @mentions from you is shown, but never written into the text.
+      if (!trigger || !person.canMention) return;
       const next = applyMention(value, trigger, person.username);
       if (maxLength !== undefined && next.value.length > maxLength) return;
       pendingCaret.current = next.caret;

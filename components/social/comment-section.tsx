@@ -48,6 +48,8 @@ type Comment = {
   /** Only on this device, for a comment that has not been saved yet: on its way, or it did not go through. */
   post_status?: PostStatus;
   post_error?: string;
+  /** The text names someone who does not allow @mentions from this person: Edit, not Retry. */
+  post_refused?: boolean;
   deleted: boolean;
   is_own: boolean;
   likes_count: number;
@@ -452,10 +454,10 @@ export function CommentSection({
     sending.current.add(tempId);
     const { parentId, text, attached, seconds } = entry;
     const endMutation = tracker.begin();
-    const fail = (message: string, lostImage: boolean) => {
+    const fail = (message: string, lostImage: boolean, refused = false) => {
       // Not saved: it no longer counts, and stays on screen to be sent again or discarded.
       if (lostImage) outgoing.current.set(tempId, { ...entry, attached: null });
-      setComments((current) => withPostStatus(lostImage ? current.map((item) => (item.id === tempId ? { ...item, media: null } : item)) : current, tempId, "failed", message));
+      setComments((current) => withPostStatus(lostImage ? current.map((item) => (item.id === tempId ? { ...item, media: null } : item)) : current, tempId, "failed", message, refused));
       setCount((value) => Math.max(0, value - 1));
     };
     try {
@@ -465,7 +467,15 @@ export function CommentSection({
         body: JSON.stringify({ content: text, parentId, ...(attached?.mediaId ? { mediaId: attached.mediaId } : {}), ...(seconds !== null ? { clipSeconds: seconds } : {}) }),
       });
       if (!response.ok) {
+        const refused = ((await response.clone().json().catch(() => null)) as { code?: string } | null)?.code === "mention_not_allowed";
         const message = await apiErrorMessage(response, "Could not post the comment.");
+        if (refused) {
+          // Naming someone who does not allow @mentions from you: nothing was saved and the photo is still uploaded. The
+          // comment waits on screen, with its text, for Edit (which puts it back in the box) or Discard.
+          fail(message, false, true);
+          toast(message, "error");
+          return;
+        }
         // The server deletes the image only when the comment was refused for good; for a busy or unreachable server it
         // keeps it, so Retry sends it again. A photo that is gone is not sent: with no text there is nothing left to send.
         const lostImage = Boolean(attached) && !isRetryableCommentFailure(response.status);
@@ -520,6 +530,28 @@ export function CommentSection({
     setComments((current) => withPostStatus(current, tempId, "posting"));
     setCount((value) => value + 1);
     void send(tempId);
+  }
+
+  /** Puts a refused comment (see post_refused) back in its box, with its photo and time, so the @mention can be taken out. */
+  function editRefused(tempId: string) {
+    const entry = outgoing.current.get(tempId);
+    if (!entry || sending.current.has(tempId)) return;
+    const { parentId, text, attached, seconds } = entry;
+    const key = parentId ? `reply-${parentId}` : "new";
+    if ((parentId ? replyText : content).trim() !== "" || attachments[key]) {
+      toast("Send or clear what you are writing first.", "error");
+      return;
+    }
+    outgoing.current.delete(tempId);
+    setComments((current) => current.filter((item) => item.id !== tempId));
+    if (parentId) {
+      setReplyTo(parentId);
+      setReplyText(text);
+    } else {
+      setContent(text);
+      setStamp(seconds);
+    }
+    if (attached) setAttachments((current) => ({ ...current, [key]: attached }));
   }
 
   /** Gives up on a comment that did not go through. Its photo, uploaded but never posted, is deleted from storage. */
@@ -854,8 +886,12 @@ export function CommentSection({
               <div role="alert" className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
                 <TriangleAlert aria-hidden="true" className="h-4 w-4 shrink-0 text-danger" />
                 {comment.post_error ? <span className="text-muted">{comment.post_error}</span> : null}
-                <button type="button" onClick={() => retryPost(comment.id)} className="rounded-full border px-3 py-1 font-medium hover:bg-hover focus-visible:outline-2 focus-visible:outline-accent-text">
-                  Retry
+                <button
+                  type="button"
+                  onClick={() => (comment.post_refused ? editRefused(comment.id) : retryPost(comment.id))}
+                  className="rounded-full border px-3 py-1 font-medium hover:bg-hover focus-visible:outline-2 focus-visible:outline-accent-text"
+                >
+                  {comment.post_refused ? "Edit" : "Retry"}
                 </button>
                 <button type="button" onClick={() => discardPost(comment.id)} className="rounded-full px-2 py-1 font-medium text-muted hover:bg-hover hover:text-foreground focus-visible:outline-2 focus-visible:outline-accent-text">
                   Discard

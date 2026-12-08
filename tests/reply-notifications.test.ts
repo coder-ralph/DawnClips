@@ -14,8 +14,8 @@ const read = (path: string) => readFileSync(new URL(`../${path}`, import.meta.ur
 test("phase 26 is in schema.sql after phase 25, replaces only record_mentions and changes no table", () => {
   const schema = read("supabase/schema.sql");
   const phase = read("supabase/schema-phase26.sql");
-  assert.ok(schema.endsWith(phase), "schema-phase26.sql is appended to schema.sql unchanged");
-  assert.ok(schema.indexOf("-- Phase 25:") < schema.indexOf("-- Phase 26:"));
+  assert.ok(schema.includes(phase.trimEnd()), "schema-phase26.sql is in schema.sql unchanged");
+  assert.ok(schema.indexOf("-- Phase 25:") < schema.indexOf("-- Phase 26:") && schema.indexOf("-- Phase 26:") < schema.indexOf("-- Phase 27:"));
   const code = phase.replace(/--.*$/gm, "");
   assert.deepEqual(code.match(/create or replace function public\.\w+/g), ["create or replace function public.record_mentions"]);
   assert.doesNotMatch(code, /alter table|create table|drop |update public\.|add_comment/i);

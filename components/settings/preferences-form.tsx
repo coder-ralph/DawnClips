@@ -9,6 +9,7 @@ import { applyTheme } from "@/components/theme/theme-sync";
 import { SelectMenu } from "@/components/ui/select-menu";
 import { Switch } from "@/components/ui/switch";
 import { languages, translate, type Language } from "@/lib/i18n";
+import { mentionPolicyOptions, type MentionPolicy } from "@/lib/mention-policy";
 import { setSaveStatus } from "@/lib/save-status";
 import { cn } from "@/lib/utils";
 
@@ -28,9 +29,10 @@ type Settings = {
   notifyComments: boolean;
   notifyReplies: boolean;
   notifyFollows: boolean;
+  mentionPolicy: MentionPolicy;
 };
 
-type Flag = Exclude<keyof Settings, "theme" | "language">;
+type Flag = Exclude<keyof Settings, "theme" | "language" | "mentionPolicy">;
 
 const initial: { status: string; message?: string } = { status: "idle" };
 /** How long after the last change the settings are sent, so a run of toggles is saved once. */
@@ -111,7 +113,7 @@ export function PreferencesForm({ settings }: { settings: Settings }) {
   }, []);
 
   const notificationsOff = !flags.inAppNotifications;
-  const visibility = (on: boolean) => (on ? "Public" : "Hidden");
+  const visibility = (on: boolean) => (on ? "Public" : "Private");
 
   return (
     <form ref={formRef} onChange={onFormChange} onSubmit={(event) => event.preventDefault()}>
@@ -164,15 +166,41 @@ export function PreferencesForm({ settings }: { settings: Settings }) {
         </div>
       </SettingsSection>
 
-      <SettingsSection id="privacy" title={t("privacy")} description="Choose what other people can see on your profile.">
+      <SettingsSection id="privacy" title={t("privacy")} description="Choose what other people can see on your profile, and who can @mention you.">
         <div className="divide-y rounded-xl border px-4">
-          <Switch {...flag("showHighlights")} label="Highlights" description="Your published clips." trailing={visibility(flags.showHighlights)} />
-          <Switch {...flag("showPosts")} label="Posts" description="Your photo posts." trailing={visibility(flags.showPosts)} />
-          <Switch {...flag("showFollowing")} label="Following list" trailing={visibility(flags.showFollowing)} />
-          <Switch {...flag("showFollowers")} label="Follower list" trailing={visibility(flags.showFollowers)} />
-          <Switch {...flag("showComments")} label="Comments" trailing={visibility(flags.showComments)} />
-          <Switch {...flag("showLikes")} label="Likes" trailing={visibility(flags.showLikes)} />
+          <Switch {...flag("showHighlights")} label="Highlights" description="Your published MLBB gameplay clips" trailing={visibility(flags.showHighlights)} />
+          <Switch {...flag("showPosts")} label="Photo posts" description="Your screenshots, builds, and match scoreboards" trailing={visibility(flags.showPosts)} />
+          <Switch {...flag("showFollowing")} label="Following list" description="Creators and players you follow" trailing={visibility(flags.showFollowing)} />
+          <Switch {...flag("showFollowers")} label="Follower list" description="People who follow your profile" trailing={visibility(flags.showFollowers)} />
+          <Switch {...flag("showComments")} label="Comments" description="Comments you've written, shown on your profile" trailing={visibility(flags.showComments)} />
+          <Switch {...flag("showLikes")} label="Likes" description="Show clips and posts you've liked on your profile" trailing={visibility(flags.showLikes)} />
         </div>
+        <fieldset className="mt-6">
+          <legend className="text-sm font-medium text-foreground">Allow @mentions from</legend>
+          <p className="mt-0.5 text-sm leading-5 text-muted">
+            Choose who can @mention you to link your profile in their clips, photo posts, comments and replies. When someone tries to @mention you and your setting doesn&apos;t allow it, they&apos;ll see that you don&apos;t allow @mentions from them.
+          </p>
+          <div className="mt-3 divide-y rounded-xl border px-4">
+            {mentionPolicyOptions.map((option) => (
+              <label key={option.value} className="flex cursor-pointer items-start justify-between gap-4 py-3">
+                <span className="min-w-0">
+                  <span className="block text-sm font-medium text-foreground">{option.label}</span>
+                  <span className="mt-0.5 block text-sm leading-5 text-muted">{option.description}</span>
+                </span>
+                <span className="relative mt-0.5 inline-flex h-5 w-5 shrink-0">
+                  <input
+                    type="radio"
+                    name="mentionPolicy"
+                    value={option.value}
+                    defaultChecked={settings.mentionPolicy === option.value}
+                    className="peer absolute inset-0 h-full w-full cursor-[inherit] appearance-none rounded-full border-2 border-line-strong transition-colors checked:border-accent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent-text"
+                  />
+                  <span aria-hidden="true" className="pointer-events-none absolute inset-[5px] rounded-full bg-accent opacity-0 transition-opacity peer-checked:opacity-100" />
+                </span>
+              </label>
+            ))}
+          </div>
+        </fieldset>
       </SettingsSection>
 
       <SettingsSection id="playback" title={t("playback")} description="How clips behave when you watch them.">

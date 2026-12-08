@@ -4,7 +4,7 @@ import { commentImagesOnClip, deleteMediaEntries, postImageEntries } from "@/lib
 import { ensureCurrentProfile } from "@/lib/profile";
 import { deleteObject, r2Configured } from "@/lib/r2";
 import { createAdminSupabaseClient } from "@/lib/supabase/admin";
-import { callSocial } from "@/lib/social";
+import { callSocial, failureBody } from "@/lib/social";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
 import { clipEditSchema } from "@/lib/validations/clip";
 import { clipStorageKeys, splitClipKeys } from "@/lib/video";
@@ -26,7 +26,7 @@ export async function PATCH(request: Request, context: { params: Promise<{ id: s
       new_description: parsed.data.description,
       new_tags: parsed.data.heroTags,
     });
-    if (!result.ok) return Response.json({ error: result.error }, { status: result.status });
+    if (!result.ok) return Response.json(failureBody(result), { status: result.status });
     return Response.json(result.data);
   }
 
