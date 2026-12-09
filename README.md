@@ -232,6 +232,8 @@ npm test
 npm run build
 ```
 
+CI (`.github/workflows/ci.yml`) runs the same four on pull requests to `main` and on pushes to `main`. `@electric-sql/pglite` is a devDependency (installed by `npm ci`) that the database tests need; `tests/pglite-installed.test.ts` fails if it is missing.
+
 ## Architecture notes that later phases must keep
 
 - Clerk `sub` is the only trusted identity. Do not accept a user id from the client.

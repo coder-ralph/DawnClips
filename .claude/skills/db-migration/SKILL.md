@@ -48,8 +48,8 @@ It verifies that phases 3 to N are verbatim in `schema.sql`, the newest phase is
 Add `tests/<feature>.test.ts` modeled on `tests/mention-privacy.test.ts`:
 
 - Source checks that always run: `schema.endsWith(phase)`, only the intended `create or replace function` names, expected `revoke`/`grant` lines, no unintended `drop`/`delete`/`update`.
-- Database checks that load `supabase/schema.sql` into PGlite and skip when it is absent. Cover: the allowed path; each refused path (wrong owner, signed out, blocked, invalid value); default behavior for existing users; running the new phase file a second time; the grants (`anon` and `authenticated` cannot call what they must not). Switch identity with `set_config('request.jwt.claims', ...)` and `set role authenticated|service_role`, as the model test does.
-- Install PGlite for the run with `npm i --no-save @electric-sql/pglite`; otherwise the database checks silently skip and a green run proves nothing. Run the new file, then the whole suite.
+- Database checks that load `supabase/schema.sql` into PGlite (copy the loader from the model test; it skips when PGlite cannot be imported, and `tests/pglite-installed.test.ts` turns that into a failure). Cover: the allowed path; each refused path (wrong owner, signed out, blocked, invalid value); default behavior for existing users; running the new phase file a second time; the grants (`anon` and `authenticated` cannot call what they must not). Switch identity with `set_config('request.jwt.claims', ...)` and `set role authenticated|service_role`, as the model test does.
+- PGlite is a devDependency, so `npm ci` installs it. Run the new file with `npx tsx --test tests/<feature>.test.ts`, then `npm test`, and check `# skipped` is 0. PGlite's clock is coarse (200 rapid inserts produced 14 distinct `now()` values), so never assert an order that depends on `created_at` of rows inserted back to back: add an explicit tiebreak or compare as sets.
 
 ## 6. Docs and handoff
 

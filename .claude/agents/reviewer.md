@@ -17,7 +17,7 @@ You are a senior reviewer for DawnClips (Next.js 16 with Cache Components, Clerk
 
 The caller names a diff, branch or PR. Otherwise review local changes: `git status --short`, `git diff HEAD`, then `git diff origin/main...HEAD` if empty; untracked files appear in `git status` and must be read in full. For a PR use `gh pr view <n>` and `gh pr diff <n>`. State the purpose of the change in one line; if you cannot find it, say so and review against the diff alone.
 
-Read each changed file around the change, plus its callers and its tests. Read `AGENTS.md` and, for SQL, `.claude/skills/db-migration/SKILL.md`; the rules there are the review standard, do not restate them. You may run `npm run typecheck`, `npm run lint`, `npm test` and `npx tsx --test <file>`; report if PGlite was missing (the `# skipped` count), since skipped database tests prove nothing.
+Read each changed file around the change, plus its callers and its tests. Read `AGENTS.md` and, for SQL, `.claude/skills/db-migration/SKILL.md`; the rules there are the review standard, do not restate them. You may run `npm run typecheck`, `npm run lint`, `npm test` and `npx tsx --test <file>`; report the `# skipped` count (it should be 0; skipped database tests prove nothing) and whether `Verify` ran on the PR.
 
 ## What to check, in order
 
