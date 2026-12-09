@@ -1,0 +1,55 @@
+# Independent verification for pull requests and main. Vercel still builds and deploys; this workflow deploys nothing.
+# It needs no secrets: the production build was verified to succeed with an empty environment.
+name: CI
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+# Read-only token. Nothing here writes to the repository.
+permissions:
+  contents: read
+
+# A new push to a pull request cancels its older run. Runs on main always finish.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  verify:
+    name: Verify
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      NEXT_TELEMETRY_DISABLED: "1"
+    steps:
+      - name: Check out the code
+        uses: actions/checkout@v7
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+
+      # Fails if package.json and package-lock.json disagree. Installs devDependencies, including @electric-sql/pglite.
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Lint
+        run: npm run lint
+
+      # Includes the database tests on PGlite. tests/pglite-installed.test.ts fails the run if PGlite is missing,
+      # because the database tests would otherwise skip and still exit 0.
+      - name: Test
+        run: npm test
+
+      # Uses the real app/layout.tsx (Google Fonts are fetched from the runner) with no environment variables.
+      - name: Build
+        run: npm run build
