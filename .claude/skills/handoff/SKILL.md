@@ -19,11 +19,15 @@ git ls-remote --heads origin        # remote branch names, to avoid duplicates
 - Local `main` may be behind `origin/main` (the owner merges PRs on GitHub). Compare `git log -1 origin/main` only if the remote is fetched; do not run `git pull`, `git checkout`, `git stash`, `git reset` or `git add -A` on your own.
 - Split the modified files into **intended** (this task) and **unrelated** (already modified before you started, or touched by tools such as `next dev` managed blocks). Unrelated files stay as they are and out of the ZIP.
 
-## 2. Main or branch
+## 2. Branch and PR
 
-- **`main`, commit message only:** small and isolated, few files, one area, no SQL, no auth or storage changes, easy to revert.
-- **New branch:** several areas or many files, any `supabase/` change, auth, R2 or notification behavior, dependency changes, or anything that is risky to revert. Name it `type/short-kebab-name` (`feat/`, `fix/`, `chore/`, `docs/`, `refactor/`, `test/`), following existing branches such as `feat/mention-privacy-setting` and `fix/next-16-5-clerk-7-12-upgrade`. Make sure the name is not in the `ls-remote` output.
+`main` is protected by rulesets: a pull request is required, the `Verify` CI check must pass, and force pushes are blocked. Every change therefore goes through a branch and a PR; never suggest committing straight to `main` unless the owner says they can bypass the rule.
+
+- **Small, isolated change** (few files, one area, no SQL, auth or storage changes, easy to revert): a short-lived branch, one commit, a brief PR description.
+- **Extensive or risky change** (several areas or many files, any `supabase/` change, auth, R2 or notification behavior, dependency changes): the same, with the full description from section 4 and migration notes.
+- Name the branch `type/short-kebab-name` (`feat/`, `fix/`, `chore/`, `docs/`, `refactor/`, `test/`), following existing names such as `feat/mention-privacy-setting` and `ci/github-actions`. Make sure the name is not in the `ls-remote` output.
 - Do not create the branch or commit unless the owner asked. Suggest `git switch -c <name>`.
+- `Verify` runs on the PR. Do not say CI passed until it has run on GitHub.
 
 ## 3. Commit message
 

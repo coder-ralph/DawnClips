@@ -19,8 +19,10 @@ npm run lint
 npm test
 ```
 
-- `npm test` exits 0 even when database tests are skipped. Read the summary line `# skipped`. If it is above 0, PGlite is missing: run `npm i --no-save @electric-sql/pglite`, then `npm test` again, and confirm `git diff --stat package.json package-lock.json` is empty. If you cannot install it, report "database tests skipped (N)", not "all tests pass".
-- Reference: a clean `main` has 738 tests with PGlite and 0 skipped. Without PGlite 113 skip.
+- These are the same steps CI (`Verify`) runs, so a green local run predicts a green PR check.
+- PGlite is a devDependency, so `npm ci` installs it and the database tests run. If PGlite is missing, `tests/pglite-installed.test.ts` fails with a message saying so; run `npm ci` and rerun. Do not install it another way or ignore that failure.
+- Report the counts `npm test` prints (`# tests`, `# pass`, `# fail`, `# skipped`) instead of quoting a remembered total. `# skipped` should be 0; explain any other value.
+- Known flake: `tests/relationships.test.ts`, "followers and following lists: complete, paginated, with the viewer's own follow state", fails about 1 run in 40 because PGlite's clock is coarse and two follows can get the same timestamp. If only that test fails, rerun the file once. If it then passes, report it as the known flake and change nothing. Delete this bullet when the test is fixed.
 - A failing test is a finding. Fix the code, or update an assertion only when the behavior change is intended and part of the task. Do not delete, skip or loosen tests to get green. After three different failed fixes, stop and report what you found.
 - Faster loop while working: `npx tsx --test tests/<file>.test.ts` (shell globs such as `tests/comment*.test.ts` work).
 
@@ -28,7 +30,7 @@ npm test
 
 Run `npm run build` when the change touches `app/` routing or layouts, `proxy.ts`, `next.config.ts`, caching or Suspense boundaries, server/client boundaries, `package.json` or dependencies. Cache Components errors such as request data read outside Suspense only show up in a build.
 
-- It needs network (Google Fonts via `app/layout.tsx`) and likely your `.env.local`. If it fails for those reasons, report "build not verified: <reason>" rather than skipping silently.
+- It needs network (Google Fonts via `app/layout.tsx`) but no environment variables: CI builds with none. If it fails for lack of network, report "build not verified: <reason>" rather than skipping silently.
 - It writes `.next/` (ignored) and `next dev`/`next build` may rewrite the managed blocks in `AGENTS.md` and `next-env.d.ts`. Do not revert those blocks; do not stage unrelated churn.
 
 ## 4. Regression map

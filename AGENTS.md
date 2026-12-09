@@ -20,9 +20,11 @@ Shared instructions for AI coding agents (Claude Code, Codex, Cursor and others)
 | `npm run lint` | ESLint (Next core-web-vitals + TypeScript) |
 | `npm test` | `node:test` through `tsx` over `tests/**/*.test.ts` |
 | `npx tsx --test tests/<file>.test.ts` | One test file |
-| `npm run build` | Production build. Needs network access (`app/layout.tsx` loads Google Fonts) and probably your `.env.local` |
+| `npm run build` | Production build. Needs network access (`app/layout.tsx` loads Google Fonts). No environment variables are required: CI builds with none |
 
-Database tests run the real `supabase/schema.sql` on PGlite, which is **not** in `package.json`. Without it those tests skip and `npm test` still exits 0 (113 tests skipped when last measured). Before trusting a green run, check the `# skipped` line, and install it for the session with `npm i --no-save @electric-sql/pglite` (this changes neither `package.json` nor the lockfile). There is no CI.
+Database tests run the real `supabase/schema.sql` on PGlite (`@electric-sql/pglite`, a devDependency that `npm ci` installs). Their loaders skip when PGlite cannot be imported, and a skip counts as a pass, so `tests/pglite-installed.test.ts` fails the run instead. If it fails, run `npm ci`; do not work around it. The `# skipped` line of `npm test` should be 0. Read the counts from the output rather than quoting a remembered number.
+
+CI (`.github/workflows/ci.yml`, job `Verify`) runs `npm ci`, typecheck, lint, tests and build on pull requests to `main`, pushes to `main` and manual dispatch. It deploys nothing; Vercel does that. Do not claim CI passed until it has run on GitHub.
 
 ## Architecture rules that must hold
 
@@ -47,8 +49,8 @@ Each workflow is a skill: `.claude/skills/<name>/SKILL.md`. Claude Code loads th
 
 ## Git
 
-- Small, isolated change: work on `main` and suggest a commit message.
-- Extensive or risky change (several areas, SQL, auth, storage): use a new branch named `type/short-name` (`feat/`, `fix/`, `chore/`, `docs/`, `refactor/`, `test/`). Check `git ls-remote --heads origin` first so the name is not taken.
+- `main` is protected by repository rulesets: a pull request is required, the `Verify` CI check must pass, and force pushes are blocked. Every change lands through a branch and a pull request, so do not plan direct commits to `main`.
+- Branch named `type/short-name` (`feat/`, `fix/`, `chore/`, `docs/`, `refactor/`, `test/`). Check `git ls-remote --heads origin` first so the name is not taken. A small, isolated change gets a short-lived branch, one commit and a brief PR description. An extensive or risky change (several areas, SQL, auth, storage) gets the full description and migration notes.
 - Conventional Commits: `type(scope): summary`. Always suggest a commit message when work ends, even when you do not commit.
 - PR descriptions are short and professional: summary, changes, migration or deployment steps, notes. Do not add a "Testing Checklist" section.
 
