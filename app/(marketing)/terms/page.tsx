@@ -108,6 +108,9 @@ export default function TermsPage() {
         DawnClips is a community project. Features may change, and the service may be interrupted, limited or discontinued. DawnClips may update
         limits such as upload size.
       </p>
+      <p>
+        DawnClips is free to use. If you enjoy it, you can tip the developer through Ko-fi. Tips are entirely voluntary. They do not unlock features, privileges, or paid access, nor do they affect your account status or moderation decisions.
+      </p>
 
       <h2 id="liability">8. Warranties and liability</h2>
       <p>

@@ -9,6 +9,7 @@ import { SettingsPills, SettingsSideNav } from "@/components/settings/settings-n
 import { SettingsSection } from "@/components/settings/settings-section";
 import { Suspense } from "react";
 import { DeleteAccount } from "@/components/settings/delete-account";
+import { InfoSupport } from "@/components/settings/info-support";
 import { PreferencesForm } from "@/components/settings/preferences-form";
 import { Users } from "lucide-react";
 import { EmptyState } from "@/components/ui/empty-state";
@@ -76,6 +77,7 @@ async function SettingsContent() {
             <SettingsSection id="security" title="Sign-in & security" description="Manage how you sign in to DawnClips and where you are signed in.">
               <AccountSecurity />
             </SettingsSection>
+            <InfoSupport />
             <EmptyState
               icon={Users}
               title={sync.status === "unconfigured" ? "Supabase is not configured" : "Profile unavailable"}
@@ -140,6 +142,8 @@ async function SettingsForms({ profileId, language }: { profileId: string; langu
       ) : (
         <EmptyState title="Settings unavailable" body="Apply schema.sql so preference rows exist." />
       )}
+      {/* Above Delete account, which stays the last section (and what the section pills mark at the end of the page). */}
+      <InfoSupport />
       <DeleteAccount />
     </>
   );
