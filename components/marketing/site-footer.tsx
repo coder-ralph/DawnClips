@@ -9,21 +9,28 @@ const appLinks = [
   { href: "/sign-up", label: "Create an account" },
 ];
 
-const legalLinks = [
+type FooterLink = { href: string; label: string; external?: boolean };
+
+const legalLinks: FooterLink[] = [
   { href: "/privacy", label: "Privacy Policy" },
   { href: "/terms", label: "Terms of Service" },
+  { href: siteConfig.supportUrl, label: "Support DawnClips", external: true },
 ];
 
 const linkClass = "rounded text-sm text-muted transition-colors hover:text-foreground";
 
-function FooterColumn({ title, links }: { title: string; links: { href: string; label: string }[] }) {
+function FooterColumn({ title, links }: { title: string; links: FooterLink[] }) {
   return (
     <nav aria-label={title}>
       <h2 className="text-sm font-semibold">{title}</h2>
       <ul className="mt-3 space-y-2">
         {links.map((link) => (
           <li key={link.href}>
-            <Link href={link.href} className={linkClass}>{link.label}</Link>
+            {link.external ? (
+              <a href={link.href} target="_blank" rel="noopener noreferrer" className={linkClass}>{link.label}</a>
+            ) : (
+              <Link href={link.href} className={linkClass}>{link.label}</Link>
+            )}
           </li>
         ))}
       </ul>

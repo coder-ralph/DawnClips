@@ -111,6 +111,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               <Link href="/about" className="hover:text-foreground">About</Link>
               <Link href="/privacy" className="hover:text-foreground">Privacy</Link>
               <Link href="/terms" className="hover:text-foreground">Terms</Link>
+              <a href={siteConfig.supportUrl} target="_blank" rel="noopener noreferrer" className="hover:text-foreground">Support</a>
             </p>
           </div>
         </aside>
