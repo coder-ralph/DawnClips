@@ -40,4 +40,4 @@ There is no separate Cookie Policy page. The app sets only the Clerk sign-in coo
 10. **Copyright complaints.** The Terms point to the copyright report reason or contact. If you want a formal takedown process (for example for the DMCA), it needs a designated contact and wording to be added.
 11. **Warranty and liability wording.** Section 8 of the Terms is standard "as is" language and may need adjusting for your jurisdiction.
 12. **Moonton and game assets.** The Terms say game names and assets belong to their owners. Confirm you are comfortable with how clips of game footage are described.
-13. **Last updated date.** Update `legalUpdated` in `config/site.ts` whenever either page changes.
+13. **Last updated date.** Each page has its own date in `config/site.ts`: update `termsUpdated` when the Terms change and `privacyUpdated` when the Privacy Policy changes. Change only the one that changed.
