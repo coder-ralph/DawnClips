@@ -20,7 +20,9 @@ export const siteConfig = {
   // Without it they point to the project's GitHub repository.
   contactEmail: process.env.NEXT_PUBLIC_CONTACT_EMAIL || null,
   copyrightYear: 2026,
-  legalUpdated: "December 13, 2026",
+  // Each legal page shows its own revision date. Change the matching one whenever that page's text changes.
+  termsUpdated: "December 13, 2026",
+  privacyUpdated: "November 14, 2026",
   disclaimer:
     "DawnClips is an unofficial community project and is not endorsed by or affiliated with Moonton or Mobile Legends: Bang Bang.",
 } as const;

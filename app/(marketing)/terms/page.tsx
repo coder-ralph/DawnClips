@@ -42,6 +42,7 @@ export default function TermsPage() {
   return (
     <LegalPage
       title="Terms of Service"
+      updated={siteConfig.termsUpdated}
       intro="These terms are the rules for using DawnClips. By creating an account or using the service you agree to them. If you do not agree, please do not use DawnClips."
       sections={sections}
       other={{ href: "/privacy", label: "Read the Privacy Policy" }}

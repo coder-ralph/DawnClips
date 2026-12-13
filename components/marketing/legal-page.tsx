@@ -7,12 +7,15 @@ export type LegalSection = { id: string; title: string };
 /** Shared frame for the Privacy Policy and Terms of Service. */
 export function LegalPage({
   title,
+  updated,
   intro,
   sections,
   other,
   children,
 }: {
   title: string;
+  /** This page's own revision date (siteConfig.termsUpdated or privacyUpdated). */
+  updated: string;
   intro: string;
   sections: LegalSection[];
   other: { href: string; label: string };
@@ -27,7 +30,7 @@ export function LegalPage({
         </Link>
 
         <h1 className="mt-6 text-3xl font-bold tracking-tight sm:text-4xl">{title}</h1>
-        <p className="mt-2 text-sm text-muted">Last updated {siteConfig.legalUpdated}</p>
+        <p className="mt-2 text-sm text-muted">Last updated {updated}</p>
         <p className="mt-5 text-lg leading-8 text-muted">{intro}</p>
 
         <nav aria-label="On this page" className="mt-8 rounded-2xl border bg-card p-5">

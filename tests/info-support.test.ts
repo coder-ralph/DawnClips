@@ -45,12 +45,12 @@ test("the About footer keeps Support DawnClips in the Legal column", () => {
   assert.match(footer, /href: siteConfig\.supportUrl, label: "Support DawnClips", external: true/);
 });
 
-test("the Terms explain that Ko-fi tips are voluntary and change nothing, and the legal date moves with them", () => {
+test("the Terms explain that Ko-fi tips are voluntary and change nothing, and the Terms date moves with them", () => {
   const terms = read("app/(marketing)/terms/page.tsx").replace(/\s+/g, " ");
   assert.match(terms, /tip the developer through Ko-fi\. Tips are entirely voluntary\./);
   assert.match(terms, /do not unlock features, privileges, or paid access/);
   assert.match(terms, /nor do they affect your account status or moderation decisions/);
   // Sits in "The service" (section 7), so no section is renumbered.
   assert.ok(terms.indexOf("Ko-fi") > terms.indexOf('id="service"') && terms.indexOf("Ko-fi") < terms.indexOf('id="liability"'));
-  assert.equal(siteConfig.legalUpdated, "December 13, 2026");
+  assert.equal(siteConfig.termsUpdated, "December 13, 2026");
 });

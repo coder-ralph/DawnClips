@@ -42,6 +42,7 @@ export default function PrivacyPage() {
   return (
     <LegalPage
       title="Privacy Policy"
+      updated={siteConfig.privacyUpdated}
       intro="This policy describes what information DawnClips collects, why, who it is shared with, and the choices you have. It describes how the app works today, in plain language."
       sections={sections}
       other={{ href: "/terms", label: "Read the Terms of Service" }}
