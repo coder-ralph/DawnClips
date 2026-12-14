@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import test from "node:test";
 import { allowedCardImageHosts, parseCardImageUrl, sniffCardImage } from "../lib/og/image-source";
 
@@ -40,30 +40,39 @@ test("downloaded bytes are identified by content, not by the response header", (
   assert.equal(sniffCardImage(new Uint8Array()), null);
 });
 
-test("the card shows the real picture, a play button only on clips and a 1/N badge only on multi-photo posts", () => {
+test("the card is a full-bleed picture with the creator bottom-left, a play button on clips and views in a pill", () => {
   const card = read("lib/og/clip-card.tsx");
-  // No site address inside the card any more.
+  // No site address inside the card.
   assert.doesNotMatch(card, /siteConfig\.url|\{host\}|dawnclips\.vercel\.app/);
-  // Views come from the data, not a constant.
+  // Views come from the data, not a constant, and sit in the pill with the eye icon, for clips only.
   assert.match(card, /formatCount\(card\.viewsCount\)/);
-  // ...and only clips show them: a post's card has no view row.
-  assert.match(card, /\{!card \|\| isClip \? \(/);
+  assert.match(card, /\{isClip \? \(\s*<div[^>]*>\s*<svg[^>]*>\s*<path d="M2 12s3\.6-7/);
   assert.doesNotMatch(card, /["'`]0 views/);
-  // Play button and duration are clip-only; the badge needs more than one photo and is "1/N".
+  // The picture fills the whole card (no separate framed thumbnail, no strip under it).
+  assert.match(card, /<img src=\{thumbnail\} alt="" width=\{inner\.width\} height=\{inner\.height\}/);
+  assert.doesNotMatch(card, /const frame = |marginTop: 22/);
+  // Creator: avatar, display name and username only; no tags or other labels, no duration.
+  assert.doesNotMatch(card, /tagLabel|heroTags|formatDuration|duration/);
+  assert.match(card, /card\?\.displayName/);
+  assert.match(card, /`@\$\{cut\(card\.username, 24\)\}`/);
+  // Play button is clip-only; the badge needs more than one photo and is "1/N".
   assert.match(card, /const isClip = card\?\.kind === "clip"/);
-  assert.match(card, /\{isClip \? \(\s*<div[^>]*>\s*<svg/);
-  assert.match(card, /\{isClip && card\?\.duration \?/);
+  assert.match(card, /\{isClip \? \(\s*<div\s+style=\{\{\s*display: "flex",\s*position: "absolute",/);
   assert.match(card, /card\?\.kind === "post" && card\.imageCount > 1 \? `1\/\$\{card\.imageCount\}`/);
   // The picture is converted for the renderer (it cannot draw WebP) and falls back through several sources.
-  assert.match(card, /loadCardImageDataUri/);
-  assert.match(card, /loadFirstPicture/);
+  assert.match(card, /loadFirstCardImage/);
+  // Bold Geist for the title, bundled with its licence.
+  assert.match(card, /loadCardFonts\(\)/);
+  assert.match(read("lib/og/fonts.ts"), /geist-sans-latin-700-normal\.woff/);
+  assert.ok(existsSync(new URL("../lib/og/fonts/OFL.txt", import.meta.url)));
+  assert.ok(existsSync(new URL("../lib/og/fonts/geist-sans-latin-700-normal.woff", import.meta.url)));
 });
 
 test("the post route shows the selected cover and the clip route falls back to a signed poster", () => {
   const route = read("app/(main)/clip/[id]/opengraph-image.tsx");
   assert.match(route, /clip\.cover\?\.url/);
   assert.match(route, /kind: isPost \? "post" : "clip"/);
-  assert.match(route, /duration: isPost \? null : clip\.duration/);
+  assert.doesNotMatch(route, /heroTags|duration/);
   assert.match(route, /viewsCount: clip\.viewsCount/);
   assert.match(route, /createPlaybackUrl\(poster\)/);
   assert.match(route, /clip\.visibility !== "public"\) return renderClipCard\(null\)/);
