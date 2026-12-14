@@ -35,8 +35,6 @@ export default async function ClipOpenGraphImage({ params }: { params: Promise<{
     username: clip.username,
     avatarUrl: clip.avatarUrl,
     pictures,
-    heroTags: clip.heroTags,
-    duration: isPost ? null : clip.duration,
     imageCount: isPost ? Math.max(clip.mediaCount, clip.media?.length ?? 0) : 0,
     viewsCount: clip.viewsCount,
   });

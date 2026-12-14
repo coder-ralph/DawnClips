@@ -1,6 +1,8 @@
 import type { Metadata } from "next";
+import { headers } from "next/headers";
 import { siteConfig } from "@/config/site";
 import { loadClip } from "@/lib/clips";
+import { isDiscordCrawler, withDiscordVideo } from "@/lib/embed-video";
 import { tagLabel } from "@/lib/heroes";
 import { clipPath } from "@/lib/routes";
 
@@ -25,7 +27,7 @@ export async function clipMetadata(id: string): Promise<Metadata> {
       : `Watch ${clip.displayName}'s MLBB highlight${heroes.length ? ` featuring ${heroes.join(", ")}` : ""} on DawnClips.`;
   const heading = clip.title || (photo ? `Photo post by ${clip.displayName}` : clip.title);
   const title = shorten(heading, 90);
-  return {
+  const metadata: Metadata = {
     title: heading,
     description,
     alternates: { canonical: url },
@@ -39,4 +41,15 @@ export async function clipMetadata(id: string): Promise<Metadata> {
     },
     twitter: { card: "summary_large_image", title, description },
   };
+
+  // Discord only plays a video inline when `og:video` is a direct file, and its play button is drawn over the frame, so
+  // its crawler (and only its crawler) gets the video tags and a plain poster. Every other platform keeps the card above.
+  if (photo || !isDiscordCrawler((await headers()).get("user-agent"))) return metadata;
+  return withDiscordVideo(metadata, {
+    siteUrl: siteConfig.url,
+    id: clip.id,
+    title,
+    description,
+    alt: `${heading} by ${clip.displayName}`,
+  });
 }
