@@ -6,6 +6,7 @@ import { MobileNavFallback } from "@/components/layout/nav-fallbacks";
 import { MobileNav } from "@/components/layout/mobile-nav";
 import { RouteProgress } from "@/components/layout/route-progress";
 import { NotificationSync } from "@/components/notifications/notification-sync";
+import { CommentsModalHost } from "@/components/social/comments-modal";
 import { SidebarNavFallback } from "@/components/layout/nav-fallbacks";
 import { SidebarNav } from "@/components/layout/sidebar-nav";
 import { ThemeSync } from "@/components/theme/theme-sync";
@@ -60,6 +61,13 @@ async function UploadHost() {
       <PhotoComposer configured={configured} viewer={viewer} />
     </>
   );
+}
+
+/** The comments modal every card's Comment button opens. Signed out it is still mounted: people can read comments without an account. */
+async function CommentsHost() {
+  const data = await getShellData();
+  const viewer = data.viewer ? { username: data.viewer.username, displayName: data.viewer.displayName, avatarUrl: data.viewer.avatarUrl } : null;
+  return <CommentsModalHost viewer={viewer} />;
 }
 
 async function ShellNotices() {
@@ -126,6 +134,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           <Suspense fallback={null}>
             <ShellNotices />
             <UploadHost />
+            <CommentsHost />
           </Suspense>
           <main id="main" className="pb-[calc(3.5rem+env(safe-area-inset-bottom))] md:pb-0">
             {children}

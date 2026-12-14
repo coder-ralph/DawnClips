@@ -80,7 +80,8 @@ describe("comment section: hide / report menu, hidden row, indentation, own scro
     assert.doesNotMatch(section, /calc\(1rem\+48px\)/);
   });
   test("the list has its own scrollbar below the header and composer, and the menus are not clipped by it", () => {
-    assert.match(section, /className="comment-scroll max-h-\[min\(34rem,60dvh\)\] overflow-y-auto"/);
+    // The viewer's list keeps its height cap; the comments modal's list fills the space it is given (components/social/comments-modal.tsx).
+    assert.match(section, /className=\{modal \? "comment-scroll min-h-0 flex-1 overflow-y-auto overscroll-contain" : "comment-scroll max-h-\[min\(34rem,60dvh\)\] overflow-y-auto"\}/);
     assert.equal((section.match(/<ActionMenu\s+floating/g) ?? []).length, 3);
     const css = read("app/globals.css");
     assert.match(css, /\.comment-scroll\s*\{[^}]*scrollbar-width: thin/);
@@ -89,9 +90,13 @@ describe("comment section: hide / report menu, hidden row, indentation, own scro
     assert.match(menu, /floating \? "fixed"/);
   });
   test("the ordering inside the section keeps the header and composer outside the scrolling list", () => {
-    const list = section.indexOf('className="comment-scroll');
+    const list = section.indexOf('className={modal ? "comment-scroll');
+    assert.ok(list > 0, "the scrolling list is found");
     assert.ok(section.indexOf('id="comments-title"') < list);
-    assert.ok(section.indexOf('id="new-comment"') < list);
+    assert.equal((section.match(/id="new-comment"/g) ?? []).length, 1, "the box is defined once");
+    assert.ok(section.indexOf("const composerBox") < section.indexOf('id="new-comment"') && section.indexOf('id="new-comment"') < section.indexOf('<section id="comments"'), "and it is built before the section, outside the list");
+    assert.ok(section.indexOf("{modal ? null : composerBox}") < list, "inline: the box sits above the list");
     assert.ok(section.indexOf('<ul className="divide-y">') > list);
+    assert.ok(section.indexOf("{modal ? <div") > section.indexOf('<ul className="divide-y">'), "modal: the box is pinned under the list");
   });
 });

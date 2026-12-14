@@ -22,6 +22,7 @@ import type { FeedClip } from "@/types/clips";
 import { clipPath } from "@/lib/routes";
 import { LinkedText } from "@/components/ui/linked-text";
 import { hasLinks } from "@/lib/linkify";
+import { openComments } from "@/lib/ui-events";
 import { seedViewer } from "@/lib/viewer-seed";
 import { SeededLink } from "@/components/feed/seeded-link";
 import { FeedPhotos } from "@/components/feed/feed-photos";
@@ -131,6 +132,14 @@ export function ClipCard({
     [clip, router],
   );
 
+  const openCommentsModal = useCallback(() => {
+    const taken = openComments({ clipId: clip.id, authorName: clip.displayName, kind: clip.kind, count: commentsCount });
+    if (taken) return;
+    // The modal is not on the page yet (a click before the shell finished loading): the viewer's comments still work.
+    seedViewer(clip);
+    router.push(clipPath(clip, "#comments"));
+  }, [clip, commentsCount, router]);
+
   const profileHref = `/profile/${clip.username}`;
   const applyEdit = (patch: ClipPatch) => setText(patch);
 
@@ -187,7 +196,7 @@ export function ClipCard({
 
         <div className="col-span-2 mt-2.5 min-w-0 sm:col-span-1 sm:col-start-2 sm:mt-0">
           <h2 id={`clip-${clip.id}-title`} className={text.title ? "break-words text-[15px] font-medium leading-6 sm:mt-0.5" : "sr-only"}>
-            {/* A first line that holds an address shows it as a link instead; the post still opens from its picture, time and comment count. */}
+            {/* A first line that holds an address shows it as a link instead; the post still opens from its picture (the comment count opens the comments modal instead). */}
             {hasLinks(text.title) ? <LinkedText text={text.title} /> : <SeededLink href={clipPath(clip)} seed={clip}>{text.title || "Photo post"}</SeededLink>}
           </h2>
           {/* The whole text is shown, never cut off: line breaks are kept and long words or addresses wrap. */}
@@ -223,11 +232,12 @@ export function ClipCard({
               liked={Boolean(clip.liked)}
               count={clip.likesCount}
             />
-            <SeededLink href={clipPath(clip, "#comments")} seed={clip} className="action-btn">
+            {/* Opens the comments on their own (a modal), never the viewer: that is what the picture and the video are for. */}
+            <button type="button" onClick={openCommentsModal} aria-haspopup="dialog" className="action-btn">
               <MessageCircle aria-hidden="true" className="h-[18px] w-[18px]" />
               <span className="sr-only">Comments</span>
               <span>{formatCount(commentsCount)}</span>
-            </SeededLink>
+            </button>
             <ShareButton path={clipPath(clip)} compact />
           </div>
           {photo ? <span className="ml-auto" /> : <span className="ml-auto text-xs tabular-nums text-muted">{formatCount(clip.viewsCount)} views</span>}
