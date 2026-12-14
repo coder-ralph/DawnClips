@@ -83,10 +83,16 @@ export function CommentSection({
   clipId,
   initialCount,
   viewer,
+  layout = "inline",
 }: {
   clipId: string;
   initialCount: number;
   viewer: CommentViewer | null;
+  /**
+   * "inline" (the viewer's side panel): the box sits above a list that is capped in height.
+   * "modal" (the comments modal): the list fills the space it is given and the box stays pinned under it.
+   */
+  layout?: "inline" | "modal";
 }) {
   const toast = useToast();
   const { isSignedIn, userId } = useAuth();
@@ -972,47 +978,50 @@ export function CommentSection({
     );
   }
 
+  const modal = layout === "modal";
+  const composerBox = viewer ? (
+    <div className="flex items-start gap-2.5 px-4 py-3 md:px-5">
+      <span className="mt-1 shrink-0">
+        <Avatar src={viewer.avatarUrl} name={viewer.displayName} size={36} />
+      </span>
+      <div className="min-w-0 flex-1">
+        <CommentComposer
+          id="new-comment"
+          label="Add a comment"
+          placeholder="Add a comment…"
+          value={content}
+          onChange={setContent}
+          onSubmit={() => submit(null, content, "new")}
+          pending={false}
+          maxLength={MAX_LENGTH}
+          submitLabel="Post comment"
+          attachment={attachments.new ?? null}
+          attachmentError={attachmentErrors.new}
+          onPickImage={(file) => void pickImage("new", file)}
+          onRemoveImage={() => removeImage("new")}
+          onRetryImage={() => retryImage("new")}
+          timestamp={player ? { seconds: stamp, onToggle: toggleStamp } : undefined}
+        />
+      </div>
+    </div>
+  ) : (
+    <div className="mx-4 my-3 flex items-center justify-between gap-3 rounded-xl bg-card px-4 py-3 md:mx-5">
+      <p className="text-sm text-muted">Log in to join the conversation.</p>
+      <Link href="/sign-in" className={buttonClasses({ size: "sm" })}>Log in</Link>
+    </div>
+  );
+
   return (
-    <section id="comments" aria-labelledby="comments-title" className="scroll-mt-28 border-t">
-      <h2 id="comments-title" className="px-4 pt-4 text-base font-bold md:px-5">
+    <section id="comments" aria-labelledby="comments-title" className={modal ? "flex min-h-0 flex-1 flex-col" : "scroll-mt-28 border-t"}>
+      <h2 id="comments-title" className={cn("px-4 pt-4 text-base font-bold md:px-5", modal && "shrink-0 pb-1")}>
         Comments <span className="font-normal text-muted">{count}</span>
       </h2>
       <p role="status" className="sr-only">{liveNote}</p>
 
-      {viewer ? (
-        <div className="flex items-start gap-2.5 px-4 py-3 md:px-5">
-          <span className="mt-1 shrink-0">
-            <Avatar src={viewer.avatarUrl} name={viewer.displayName} size={36} />
-          </span>
-          <div className="min-w-0 flex-1">
-            <CommentComposer
-              id="new-comment"
-              label="Add a comment"
-              placeholder="Add a comment…"
-              value={content}
-              onChange={setContent}
-              onSubmit={() => submit(null, content, "new")}
-              pending={false}
-              maxLength={MAX_LENGTH}
-              submitLabel="Post comment"
-              attachment={attachments.new ?? null}
-              attachmentError={attachmentErrors.new}
-              onPickImage={(file) => void pickImage("new", file)}
-              onRemoveImage={() => removeImage("new")}
-              onRetryImage={() => retryImage("new")}
-              timestamp={player ? { seconds: stamp, onToggle: toggleStamp } : undefined}
-            />
-          </div>
-        </div>
-      ) : (
-        <div className="mx-4 my-3 flex items-center justify-between gap-3 rounded-xl bg-card px-4 py-3 md:mx-5">
-          <p className="text-sm text-muted">Log in to join the conversation.</p>
-          <Link href="/sign-in" className={buttonClasses({ size: "sm" })}>Log in</Link>
-        </div>
-      )}
+      {modal ? null : composerBox}
 
-      {/* The list scrolls on its own, so a long conversation never pushes "More clips" out of reach. */}
-      <div className="comment-scroll max-h-[min(34rem,60dvh)] overflow-y-auto">
+      {/* The list scrolls on its own, so a long conversation never pushes "More clips" out of reach. In the modal it takes all the height there is. */}
+      <div className={modal ? "comment-scroll min-h-0 flex-1 overflow-y-auto overscroll-contain" : "comment-scroll max-h-[min(34rem,60dvh)] overflow-y-auto"}>
         {loading ? (
           <div className="space-y-4 px-4 py-3 md:px-5" role="status" aria-label="Loading comments">
             {[0, 1, 2].map((key) => (
@@ -1039,6 +1048,9 @@ export function CommentSection({
         ) : null}
         <ul className="divide-y">{roots.map((comment) => renderComment(comment, 0))}</ul>
       </div>
+
+      {/* In the modal the box is pinned under the list, where Facebook and X keep it, and clears the home bar on a phone. */}
+      {modal ? <div className="shrink-0 border-t bg-background pb-[env(safe-area-inset-bottom)]">{composerBox}</div> : null}
 
       <Dialog
         open={deleting !== null}
