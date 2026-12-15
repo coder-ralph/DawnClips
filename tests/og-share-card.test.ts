@@ -51,6 +51,16 @@ test("the card is a full-bleed picture with the creator bottom-left, a play butt
   // The picture fills the whole card (no separate framed thumbnail, no strip under it).
   assert.match(card, /<img src=\{thumbnail\} alt="" width=\{inner\.width\} height=\{inner\.height\}/);
   assert.doesNotMatch(card, /const frame = |marginTop: 22/);
+  // Edge to edge: the image is the card. No dark canvas, inset frame, border or rounded clipping around the picture.
+  const body = card.replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");
+  assert.match(body, /width: clipCardSize\.width,\s*height: clipCardSize\.height,/);
+  assert.doesNotMatch(body, /const canvas\b|canvas\.|#05030f"\s*,\s*color|borderRadius: inner\.radius|padding: canvas/);
+  assert.match(body, /\.\.\.fill, objectFit: "cover"/);
+  // A scrim keeps the logo, title and creator readable on any picture: a flat dim plus gradients toward the text.
+  assert.match(body, /\.\.\.fill, background: "rgba\(5,3,15,0\.1\)"/);
+  assert.match(body, /linear-gradient\(90deg, rgba\(5,3,15,0\.88\)/);
+  assert.match(body, /linear-gradient\(180deg, rgba\(5,3,15,0\.68\)/);
+  assert.match(body, /linear-gradient\(0deg, rgba\(5,3,15,0\.9\)/);
   // Creator: avatar, display name and username only; no tags or other labels, no duration.
   assert.doesNotMatch(card, /tagLabel|heroTags|formatDuration|duration/);
   assert.match(card, /card\?\.displayName/);
