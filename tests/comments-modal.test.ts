@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test, { describe } from "node:test";
 import { keyboardInset } from "../lib/keyboard-inset";
+import { navigatesAway } from "../lib/modal-links";
 
 const read = (path: string) => readFileSync(new URL(`../${path}`, import.meta.url), "utf8");
 const strip = (source: string) => source.replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:])\/\/.*$/gm, "$1");
@@ -129,5 +130,64 @@ describe("the comments modal (source checks)", () => {
     assert.match(section, /layout\?: "inline" \| "modal"/);
     const viewerContent = strip(read("components/clip/clip-viewer-content.tsx"));
     assert.match(viewerContent, /<CommentSection clipId=\{clip\.id\} initialCount=\{clip\.commentsCount\} viewer=\{viewer\} \/>/);
+  });
+});
+
+describe("navigatesAway: which clicks on a link inside an overlay take the tab to another page", () => {
+  const page = "https://dawnclips.vercel.app/";
+  const left = { button: 0, metaKey: false, ctrlKey: false, shiftKey: false, altKey: false };
+
+  test("a plain click on an in-app link navigates (a name, an avatar, an @mention)", () => {
+    assert.equal(navigatesAway(left, { href: "https://dawnclips.vercel.app/profile/ralph" }, page), true);
+    assert.equal(navigatesAway(left, { href: "/profile/ralph" }, page), true);
+    assert.equal(navigatesAway(left, { href: "/profile/ralph", target: "_self" }, page), true);
+    assert.equal(navigatesAway(left, { href: "/profile/ralph?tab=posts#top" }, "https://dawnclips.vercel.app/explore"), true);
+  });
+
+  test("a link to the page that is already open still counts, so the overlay does not stay up on a no-op navigation", () => {
+    assert.equal(navigatesAway(left, { href: "/profile/ralph" }, "https://dawnclips.vercel.app/profile/ralph"), true);
+  });
+
+  test("clicks that open elsewhere or stay on the page do not", () => {
+    for (const modifier of ["metaKey", "ctrlKey", "shiftKey", "altKey"] as const) {
+      assert.equal(navigatesAway({ ...left, [modifier]: true }, { href: "/profile/ralph" }, page), false, modifier);
+    }
+    assert.equal(navigatesAway({ ...left, button: 1 }, { href: "/profile/ralph" }, page), false, "middle click");
+    assert.equal(navigatesAway(left, { href: "/profile/ralph", target: "_blank" }, page), false);
+    assert.equal(navigatesAway(left, { href: "/files/clip.mp4", download: true }, page), false);
+    assert.equal(navigatesAway(left, { href: "https://example.com/watch" }, page), false);
+    assert.equal(navigatesAway(left, { href: "#comments" }, "https://dawnclips.vercel.app/profile/ralph"), false);
+    assert.equal(navigatesAway(left, { href: "/profile/ralph#top" }, "https://dawnclips.vercel.app/profile/ralph"), false);
+    assert.equal(navigatesAway(left, { href: "http://[bad" }, page), false);
+    assert.equal(navigatesAway(left, { href: "/x" }, "not a url"), false);
+  });
+});
+
+describe("the comments modal does not outlive the page it was opened on", () => {
+  const host = strip(read("components/social/comments-modal.tsx"));
+
+  test("the host (mounted in the shell, so it survives navigation) closes when the pathname changes", () => {
+    assert.match(host, /import \{ usePathname \} from "next\/navigation";/);
+    assert.match(host, /const pathname = usePathname\(\);\s*const \[seenPathname, setSeenPathname\] = useState\(pathname\);\s*if \(seenPathname !== pathname\) \{\s*setSeenPathname\(pathname\);\s*setOpen\(false\);\s*\}/);
+    // Before the early return, so hooks run in the same order on every render, and not in an effect (which would paint one frame over the new page).
+    assert.ok(host.indexOf("seenPathname !== pathname") < host.indexOf("if (!target) return null;"));
+    // Closing unmounts the panel (the Modal renders children only while open): reply, edit and composer state go with it.
+    assert.match(read("components/ui/modal.tsx"), /\{open \? children : null\}/);
+    assert.match(host, /dialog\.style\.removeProperty\("--kb"\)/);
+  });
+
+  test("following a link inside the conversation closes it straight away, not only once the route has changed", () => {
+    assert.match(host, /onClick=\{closeOnLink\}/);
+    assert.match(host, /closest\?\.\("a\[href\]"\)/);
+    assert.match(host, /download: link\.hasAttribute\("download"\)/);
+    assert.match(host, /navigatesAway\(event, clicked, window\.location\.href\)\) onClose\(\)/);
+  });
+
+  test("the other ways to close, and opening without the viewer, are unchanged", () => {
+    assert.match(host, /onRequestClose=\{close\}/);
+    assert.match(host, /aria-label="Close comments"/);
+    assert.match(host, /onClick=\{onClose\}/);
+    assert.match(host, /event\.preventDefault\(\);[\s\S]*pauseAllPlayers\(\);/);
+    assert.doesNotMatch(host, /router\.push|clipPath/);
   });
 });
