@@ -1,12 +1,14 @@
 "use client";
 
 import { X } from "lucide-react";
+import { usePathname } from "next/navigation";
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { CommentSection, type CommentViewer } from "@/components/social/comment-section";
 import { Modal } from "@/components/ui/modal";
 import { ToastProvider } from "@/components/ui/toast";
 import { pauseAllPlayers } from "@/components/video/video-player";
 import { keyboardInset } from "@/lib/keyboard-inset";
+import { navigatesAway } from "@/lib/modal-links";
 import { OPEN_COMMENTS_EVENT, type CommentsTarget } from "@/lib/ui-events";
 
 /**
@@ -15,12 +17,24 @@ import { OPEN_COMMENTS_EVENT, type CommentsTarget } from "@/lib/ui-events";
  * stays pinned under the list. The viewer (opening the clip or photo itself) is a separate thing and is not involved.
  *
  * It lives in the app shell and is opened by an event (lib/ui-events.ts), so Home, Explore, Saved and the profile tabs
- * all share one modal and behave the same.
+ * all share one modal and behave the same. Because the shell stays mounted across navigations, the modal closes itself
+ * whenever the route changes (a name, avatar or @mention in the conversation, the bottom navigation, Back/Forward) and as
+ * soon as a link inside it is followed, so it never stays floating over the next page.
  */
 export function CommentsModalHost({ viewer }: { viewer: CommentViewer | null }) {
   const [target, setTarget] = useState<CommentsTarget | null>(null);
   const [open, setOpen] = useState(false);
   const titleId = useId();
+
+  // Close when the route changes. Adjusting state while rendering (rather than in an effect) closes it in the same render
+  // that shows the new route, so the dialog never paints over the next page. Closing also unmounts the panel, which drops
+  // its reply/edit/composer state and the keyboard offset.
+  const pathname = usePathname();
+  const [seenPathname, setSeenPathname] = useState(pathname);
+  if (seenPathname !== pathname) {
+    setSeenPathname(pathname);
+    setOpen(false);
+  }
 
   useEffect(() => {
     const onOpen = (event: Event) => {
@@ -96,8 +110,17 @@ function CommentsPanel({
     };
   }, []);
 
+  // The page does not change under an open comment modal until someone follows a link in it. The route-change rule above
+  // covers that, but a link to the page already open changes nothing there, so a followed link closes the modal directly.
+  const closeOnLink = (event: React.MouseEvent<HTMLElement>) => {
+    const link = (event.target as Element).closest?.("a[href]") as HTMLAnchorElement | null;
+    if (!link) return;
+    const clicked = { href: link.href, target: link.target, download: link.hasAttribute("download") };
+    if (navigatesAway(event, clicked, window.location.href)) onClose();
+  };
+
   return (
-    <div ref={root} className="flex min-h-0 flex-1 flex-col">
+    <div ref={root} onClick={closeOnLink} className="flex min-h-0 flex-1 flex-col">
       <header className="flex shrink-0 items-center justify-between gap-3 border-b py-2 pl-4 pr-2">
         <h2 id={titleId} className="min-w-0 truncate text-base font-bold">
           {target.authorName}&apos;s {noun}
