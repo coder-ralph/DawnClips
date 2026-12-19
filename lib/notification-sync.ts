@@ -18,15 +18,22 @@ export const refreshIsStale = (startedAt: number) => tracker.isStale(startedAt);
 /** Test helper. */
 export const resetNotificationSync = () => tracker.reset();
 
-type Item = { id: string; is_read: boolean; created_at: string };
+type Item = { id: string; is_read: boolean; created_at: string; thumbnail_url?: string | null };
 
 /**
- * The server's list, with one rule on top: a notification that is read stays read. Reading is one-way, so a stale
- * answer can never turn a read notification back into an unread one.
+ * The server's list, with two rules on top. A notification that is read stays read: reading is one-way, so a stale
+ * answer can never turn a read notification back into an unread one. And a picture that is already on screen stays:
+ * photo covers are signed again on every answer, so taking the new address would reload every thumbnail whenever one
+ * new notification arrives.
  */
 export function mergeNotifications<T extends Item>(local: T[], server: T[]): T[] {
   const readHere = new Set(local.filter((item) => item.is_read).map((item) => item.id));
-  const next = server.map((item) => (!item.is_read && readHere.has(item.id) ? { ...item, is_read: true } : item));
+  const pictureHere = new Map(local.filter((item) => item.thumbnail_url).map((item) => [item.id, item.thumbnail_url]));
+  const next = server.map((item) => {
+    const picture = item.thumbnail_url ? pictureHere.get(item.id) : undefined;
+    const keep = !item.is_read && readHere.has(item.id) ? { ...item, is_read: true } : item;
+    return picture ? { ...keep, thumbnail_url: picture } : keep;
+  });
   const unchanged =
     next.length === local.length &&
     next.every((item, index) => {

@@ -1,12 +1,13 @@
 import { auth } from "@clerk/nextjs/server";
+import { listNotificationsWithDetails } from "@/lib/notification-details";
 import { callSocial } from "@/lib/social";
 
 export async function GET() {
   const { isAuthenticated } = await auth();
   if (!isAuthenticated) return Response.json({ error: "Unauthorized" }, { status: 401 });
-  const result = await callSocial<unknown[]>("list_notifications", { page_limit: 30 });
+  const result = await listNotificationsWithDetails();
   if (!result.ok) return Response.json({ error: result.error }, { status: result.status });
-  return Response.json({ notifications: result.data ?? [] });
+  return Response.json({ notifications: result.data });
 }
 
 export async function POST(request: Request) {

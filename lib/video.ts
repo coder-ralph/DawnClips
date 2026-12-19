@@ -100,6 +100,25 @@ export function formatRelativeTime(value: string) {
   return new Intl.DateTimeFormat("en", { month: "short", day: "numeric" }).format(new Date(value));
 }
 
+/**
+ * The short form used in dense lists: "now", "5m", "9h", "2d", "4w", "1y". Rounds down, like the Instagram inbox, so a
+ * notification is never labelled newer than it is.
+ */
+export function formatCompactRelativeTime(value: string, now: number = Date.now()) {
+  const then = new Date(value).getTime();
+  if (Number.isNaN(then)) return "";
+  const seconds = Math.max(0, Math.floor((now - then) / 1000));
+  if (seconds < 60) return "now";
+  const minutes = Math.floor(seconds / 60);
+  if (minutes < 60) return `${minutes}m`;
+  const hours = Math.floor(minutes / 60);
+  if (hours < 24) return `${hours}h`;
+  const days = Math.floor(hours / 24);
+  if (days < 7) return `${days}d`;
+  if (days < 365) return `${Math.floor(days / 7)}w`;
+  return `${Math.floor(days / 365)}y`;
+}
+
 /** Full local date and time, e.g. "Saturday, Nov 14, 2026 · 10:32 PM". */
 export function formatAbsoluteTime(value: string) {
   const date = new Date(value);
