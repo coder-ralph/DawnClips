@@ -10,10 +10,13 @@ import test, { after } from "node:test";
 
 const read = (path: string) => readFileSync(new URL(`../${path}`, import.meta.url), "utf8");
 
-test("phase 27 is the end of schema.sql, adds one defaulted column and replaces only the mention functions", () => {
+test("phase 27 is in schema.sql unchanged, adds one defaulted column and replaces only the mention functions", () => {
   const schema = read("supabase/schema.sql");
   const phase = read("supabase/schema-phase27.sql");
-  assert.ok(schema.endsWith(phase), "schema-phase27.sql is appended to schema.sql unchanged");
+  // Appended unchanged; anything after it is a later phase (28 and on), so this stays true as phases are added.
+  const at = schema.indexOf(phase);
+  assert.ok(at >= 0, "schema-phase27.sql is appended to schema.sql unchanged");
+  assert.ok(schema.length === at + phase.length || /^-- Phase (2[89]|[3-9]\d):/.test(schema.slice(at + phase.length)), "only later phases follow it");
   assert.ok(schema.indexOf("-- Phase 26:") < schema.indexOf("-- Phase 27:"));
   const code = phase.replace(/--.*$/gm, "");
   assert.match(code, /add column if not exists mention_policy text not null default 'everyone'/);

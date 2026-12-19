@@ -191,7 +191,11 @@ test("the mini player follows Auto-play: off it loops, on it moves to the next c
   assert.match(card, /moving\.current = \{ play: allowed, rate: still\.playbackRate \}/);
   assert.match(card, /prefers-reduced-motion: reduce/);
   assert.match(card, /getItem\("dawnclips:autoplay"\) === "0"/);
-  assert.match(card, /fetch\(`\/api\/clips\/\$\{next\.id\}\/view`, \{ method: "POST" \}\)/, "a new clip counts as a view");
+  // A new clip counts as a view once it has really played (phase 28, lib/view-session.ts), not when it is queued: the session of the
+  // clip that was playing ends first, and the next one is reported from playback progress.
+  assert.doesNotMatch(card, /fetch\(`\/api\/clips\/\$\{next\.id\}\/view`/, "queueing a clip no longer counts it");
+  assert.match(card, /flushWatch\(\);\s+const nextClip/, "the clip that was playing ends its session");
+  assert.match(card, /claimView\(clipRef\.current\.id, played, videoRef\.current\?\.duration\)/, "a new clip counts as a view once it has really played");
   // Everything that names the clip follows the one on screen.
   assert.match(card, /setMiniResume\(\{ id: clipRef\.current\.id,/);
   assert.match(card, /router\.push\(clipPath\(\{ id: clipRef\.current\.id, kind: "video" \}\)\)/);

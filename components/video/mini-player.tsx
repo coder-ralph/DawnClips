@@ -13,6 +13,7 @@ import { isRepeatTap } from "@/lib/player-touch";
 import { clipPath } from "@/lib/routes";
 import { useDelayedFlag } from "@/lib/use-delayed";
 import { advanceTo, type PlaylistEntry } from "@/lib/viewer-playlist";
+import { claimView, sendView } from "@/lib/view-session";
 
 /** The same translucent round buttons the viewer uses over a picture. */
 const roundButton =
@@ -65,6 +66,9 @@ function MiniCard({ mini }: { mini: MiniSession }) {
   const retried = useRef(false);
   const playStamp = useRef<number | null>(null);
   const watchedMs = useRef(0);
+  // The viewer this card carries on from already reported (or deliberately skipped) the view, so the card starts covered.
+  // A clip it moves on to by itself starts a new session (see advance).
+  const viewCounted = useRef(true);
   const shownAt = useRef(0);
   const lastTap = useRef(0);
   const press = useRef<{ x: number; y: number; at: number; moved: boolean } | null>(null);
@@ -83,8 +87,20 @@ function MiniCard({ mini }: { mini: MiniSession }) {
   // Auto-play off (or a clip with no list, like a private one): loop. On: end, and move on if there is a next clip.
   const loop = !(autoplayNext && mini.queue !== null);
 
+  /** Reports a view once a clip this card moved on to has really played for a few seconds (lib/view-session.ts). */
+  function maybeCountView() {
+    if (viewCounted.current) return;
+    const stamp = playStamp.current;
+    const played = watchedMs.current + (stamp === null ? 0 : performance.now() - stamp);
+    const decision = claimView(clipRef.current.id, played, videoRef.current?.duration);
+    if (decision === "wait") return;
+    viewCounted.current = true;
+    if (decision === "send") sendView(clipRef.current.id);
+  }
+
   /** Sends how long this card played, so creators' watch time still counts after the viewer was minimized. */
   function flushWatch() {
+    viewCounted.current = false;
     if (playStamp.current !== null) {
       watchedMs.current += performance.now() - playStamp.current;
       playStamp.current = null;
@@ -200,12 +216,14 @@ function MiniCard({ mini }: { mini: MiniSession }) {
       // Storage can be unavailable; the default (play) stands.
     }
     moving.current = { play: allowed, rate: still.playbackRate };
+    // The clip that was playing ends its session here (its watch time is sent for it, and the next clip starts a new session that
+    // is reported as a view once it has really played, not when it is queued).
+    flushWatch();
     const nextClip = { id: next.id, title: next.title, url: result.playback.url, poster: result.playback.poster ?? next.thumbnailUrl ?? null };
     clipRef.current = nextClip;
     setClip(nextClip);
     setProgress(0);
     setDuration(0);
-    if (allowed) void fetch(`/api/clips/${next.id}/view`, { method: "POST" });
   }
 
   // A new source went in (see advance): start it once it can, at the speed it had.
@@ -289,6 +307,7 @@ function MiniCard({ mini }: { mini: MiniSession }) {
           }}
           onEnded={() => {
             setPlaying(false);
+            maybeCountView();
             flushWatch();
             if (autoplayNext && queueRef.current?.length) void advance();
           }}
@@ -301,7 +320,10 @@ function MiniCard({ mini }: { mini: MiniSession }) {
           onPlaying={() => setWaiting(false)}
           onCanPlay={() => setWaiting(false)}
           onSeeked={() => setWaiting(false)}
-          onTimeUpdate={(event) => setProgress(event.currentTarget.currentTime)}
+          onTimeUpdate={(event) => {
+            setProgress(event.currentTarget.currentTime);
+            maybeCountView();
+          }}
           onDurationChange={(event) => setDuration(event.currentTarget.duration || 0)}
           onError={() => {
             setWaiting(false);
