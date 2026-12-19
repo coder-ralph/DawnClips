@@ -16,8 +16,11 @@ const phase = read("supabase/schema-phase28.sql");
 const code = phase.replace(/--.*$/gm, "");
 const section = (from: string, to: string) => code.slice(code.indexOf(from), code.indexOf(to));
 
-test("phase 28 is the end of schema.sql and creates only the intended objects", () => {
-  assert.ok(schema.endsWith(phase), "schema-phase28.sql is appended to schema.sql unchanged");
+test("phase 28 is in schema.sql unchanged and creates only the intended objects", () => {
+  // Appended unchanged; anything after it is a later phase (29 and on), so this stays true as phases are added.
+  const at = schema.indexOf(phase);
+  assert.ok(at >= 0, "schema-phase28.sql is appended to schema.sql unchanged");
+  assert.ok(schema.length === at + phase.length || /^-- Phase (29|[3-9]\d):/.test(schema.slice(at + phase.length)), "only later phases follow it");
   assert.ok(schema.indexOf("-- Phase 27:") < schema.indexOf("-- Phase 28:"));
   assert.deepEqual(code.match(/create or replace function public\.\w+/g)?.sort(), [
     "create or replace function public.claim_rate_slot",
@@ -140,7 +143,7 @@ function openDb(sql: string): Promise<Db | null> {
   return promise;
 }
 const current = openDb(schema);
-const schemaBefore = schema.slice(0, schema.length - phase.length);
+const schemaBefore = schema.slice(0, schema.indexOf(phase)); // everything before phase 28
 const baseline = openDb(schemaBefore);
 after(async () => {
   for (const promise of opened) await (await promise)?.close();
