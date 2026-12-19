@@ -10,6 +10,8 @@ export type SocialFailure = { status: number; error: string; code?: "mention_not
 
 export function socialError(error: { message?: string } | null): SocialFailure {
   const message = error?.message ?? "";
+  // Phase 29: a database limit (SQLSTATE PT429, message "rate limited") answers 429 like the routes' own limits.
+  if (message.includes("rate limited")) return { status: 429, error: "Too many actions. Wait a moment and try again." };
   const denied = parseDeniedMentions(message);
   if (denied) return { status: 422, error: mentionDeniedMessage(denied), code: "mention_not_allowed", handles: denied };
   if (message.includes("self follow")) return { status: 409, error: "You cannot follow yourself." };

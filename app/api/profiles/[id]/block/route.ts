@@ -17,9 +17,12 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
   if (!supabase) return Response.json({ error: "Supabase is not configured." }, { status: 503 });
   if (parsed.data.desired) {
     const inserted = await supabase.from("blocks").insert({ blocker_id: profile.profile.id, blocked_id: id });
+    // PT429 is the database's own rate limit (phase 29).
+    if (inserted.error?.code === "PT429") return Response.json({ error: "Too many actions. Wait a moment and try again." }, { status: 429 });
     if (inserted.error && inserted.error.code !== "23505") return Response.json({ error: "Could not block this player." }, { status: 500 });
     return Response.json({ blocked: true });
   }
-  await supabase.from("blocks").delete().eq("blocker_id", profile.profile.id).eq("blocked_id", id);
+  const removed = await supabase.from("blocks").delete().eq("blocker_id", profile.profile.id).eq("blocked_id", id);
+  if (removed.error?.code === "PT429") return Response.json({ error: "Too many actions. Wait a moment and try again." }, { status: 429 });
   return Response.json({ blocked: false });
 }

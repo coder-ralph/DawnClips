@@ -51,7 +51,7 @@ Then, in the Clerk Dashboard:
 2. Open Authentication → Sign In / Providers → Add provider → Clerk, and paste the Clerk domain.
 3. Copy the project URL and the publishable/anon key into `.env.local`.
 4. Copy the service-role key into `SUPABASE_SERVICE_ROLE_KEY`. Never expose it to the browser.
-5. Run `schema.sql` in the SQL editor. If an older schema is already applied, run the `schema-phaseN.sql` files after the one you last applied, in order (the newest is `schema-phase28.sql`).
+5. Run `schema.sql` in the SQL editor. If an older schema is already applied, run the `schema-phaseN.sql` files after the one you last applied, in order (the newest is `schema-phase29.sql`).
 
 The SQL editor runs as the table owner and bypasses RLS. It does not prove the policies. Test as the Authenticated role.
 
@@ -211,6 +211,17 @@ Setup:
 1. Run `supabase/schema-phase28.sql` in the SQL editor **before** deploying this version (after phase 27). It is safe to run again. It adds one small partial index, replaces `record_clip_view`, `record_clip_watch` and `profile_relationship` (same signatures; the first two keep working for the previous app version while you deploy), adds the functions above, recreates six policies with the same rules and revokes `users_are_blocked` from `anon` and `authenticated`.
 2. Set `VISITOR_HASH_SECRET` in Vercel for **Production** (and in `.env.local` if you want it locally): at least 32 random characters, for example `openssl rand -hex 32`. Keep it stable. In production a missing or shorter value means signed-out views and watch time are **not counted** (a random secret per serverless instance would give every instance its own idea of who a visitor is); signed-in counting still works, only without the per-address caps. Local development and Vercel previews fall back to a random per-process secret. Changing the secret only changes visitor identities, so cooldowns restart.
 3. Optional, in the Vercel dashboard (Firewall): one rate-limit rule on `POST` to the view and watch endpoints, in **Log** mode first. See the handoff for the exact settings. It runs before the function and costs no invocation when it blocks; counters are per region, so treat it as a coarse brake.
+
+### Database rate limits and notification de-duplication
+
+Every limit used to live in a Next route, but anyone with a Clerk token can call the same Postgres functions (or write the same tables) through Supabase directly. Phase 29 moves the ceiling into the database, so it holds however the request arrives:
+
+- **Social actions are limited by triggers** (`social_rate_guard`) on `likes`, `comment_likes`, `follows`, `bookmarks`, `profile_controls`, `blocks`, `reports`, `comments` (new comments and text edits) and `clips` (title, description, tags, visibility, comment mode, pin). Each action has a burst limit and a longer one (`social_rate_rule`), counted per person with the single-statement `claim_rate_slot`, so parallel requests cannot beat them. A like and an unlike both count. Over a limit the action fails with `rate limited` (SQLSTATE `PT429`); `lib/social.ts` answers 429, as do the block and comment-setting routes. Only the signed-in person's own rows count: the key is the row's owner and must equal `requesting_profile_id()` (the verified token), so the service role, account deletion and rows other people own are never limited. The numbers are above what the routes allow, which keep their own separate counters.
+- **`consume_rate_limit` takes only listed actions.** `route_rate_rule` lists the actions the routes use and their numbers; the `max_hits` and `window_seconds` a caller passes are ignored and any other action returns `false` without writing a row. **When you add a rate-limited route, add its action to `route_rate_rule` in a new phase** (`tests/rate-limits-db.test.ts` reads the calls in `app/` and fails when one is missing or the numbers differ).
+- **`notify_user` does not repeat itself.** The same like, follow or comment like (same recipient, kind and reference) is not notified again within 24 hours, so like / unlike / like tells the owner once. Comments, replies and mentions are never merged. One person can create at most 60 notifications an hour for one recipient and 300 an hour in all; past that the action still works and only the notification (and push) is skipped.
+- **Clean-up.** `purge_rate_limits` deletes up to 200 rows whose window started more than two days ago, on about 1% of limited calls (no rule has a window longer than a day, so those rows are expired). The migration also runs that delete once for rows that piled up earlier. There is no `pg_cron` job, and `clip_watch_events` is not pruned.
+
+Setup: run `supabase/schema-phase29.sql` in the SQL editor **before** deploying this version (after phase 28). It is safe to run again. Before running it you can count what the clean-up will remove: `select count(*), count(*) filter (where window_start < now() - interval '2 days') from public.rate_limits;`.
 
 ### Settings
 

@@ -39,6 +39,7 @@ export async function PATCH(request: Request, context: { params: Promise<{ id: s
   const supabase = createServerSupabaseClient();
   if (!supabase) return Response.json({ error: "Supabase is not configured." }, { status: 503 });
   const updated = await supabase.from("clips").update({ comments_mode: commentsMode }).eq("id", id).eq("user_id", profile.profile.id).select("id");
+  if (updated.error?.code === "PT429") return Response.json({ error: "Too many actions. Wait a moment and try again." }, { status: 429 });
   if (updated.error || !updated.data?.length) return Response.json({ error: "Clip not found." }, { status: 404 });
   return Response.json({ ok: true });
 }
