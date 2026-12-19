@@ -94,6 +94,12 @@ Limits to know about:
 - The service worker (`public/sw.js`) only shows notifications and handles taps. It caches nothing and does not touch requests or video.
 - The delivery path has been tested against a real Postgres schema and in unit tests, but a real push to a real phone needs your keys and a device; test that after deploying.
 
+### Notifications page
+
+`/notifications` groups the list by when things happened (Today, Last 7 days, Last 30 days, Earlier, in the viewer's own time zone; a heading shows only when it has rows). Each row has the person's avatar with a small badge for the kind of activity, the text with a short time (`9h`, `2d`, `4w`; hover or tap for the full date), a one-line piece of the comment where there is one, and the post's picture on the right. A new follower gets a **Follow back** / **Following** button instead of a picture, and comment rows get a **Reply** shortcut to the thread.
+
+The extras come from `lib/notification-details.ts`, with no new SQL. It reads the posts, comments and follows with the signed-in person's own token (row-level security applies, so a hidden comment or a private post simply has no snippet or picture); only a photo post's cover is read with the server client, and only for posts that person's own query returned. The page and `GET /api/notifications` share it, so a live refresh keeps the pictures. `comment` and `reply` notifications do not store the comment, so their snippet is the person's newest matching comment on that post at or before the notification (display only; no match means no snippet).
+
 ### Real-time comments and notifications
 
 Open pages stay in step across devices. A new comment (or reply, edit, like) appears for everyone reading the clip, and reading a notification or pressing **Mark all as read** on one device updates the badge and the list on the others, with no refresh.

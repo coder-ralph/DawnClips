@@ -4,7 +4,7 @@ import { Suspense } from "react";
 import { NotificationList } from "@/components/notifications/notification-list";
 import { PageContainer, PageHeader } from "@/components/ui/page-container";
 import { RouteLoading } from "@/components/ui/route-loading";
-import { callSocial } from "@/lib/social";
+import { listNotificationsWithDetails } from "@/lib/notification-details";
 
 export const metadata: Metadata = {
   title: "Notifications",
@@ -13,9 +13,9 @@ export const metadata: Metadata = {
 
 async function NotificationsContent() {
   await auth.protect();
-  const result = await callSocial<Parameters<typeof NotificationList>[0]["initial"]>("list_notifications", { page_limit: 30 });
+  const result = await listNotificationsWithDetails();
   if (!result.ok) return <p role="alert" className="px-4 py-8 text-sm text-danger md:px-5">{result.error}</p>;
-  return <NotificationList initial={result.data ?? []} />;
+  return <NotificationList initial={result.data} />;
 }
 
 // The header is part of the page, not of the data: it is on screen at once, and only the list waits.

@@ -4,7 +4,7 @@ import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from
 import { createPortal } from "react-dom";
 import { placeCard } from "@/lib/profile-preview";
 import { isWithinTheHour, useClock } from "@/lib/use-clock";
-import { formatAbsoluteTime, formatRelativeTime } from "@/lib/video";
+import { formatAbsoluteTime, formatCompactRelativeTime, formatRelativeTime } from "@/lib/video";
 
 const HOVER_DELAY_MS = 200;
 
@@ -29,10 +29,10 @@ function clippedByScrollParent(node: HTMLElement) {
  * Relative post time that keeps its current label, and reveals the full local date and time on hover,
  * keyboard focus, or tap. The popup is portaled so scroll containers and the viewer cannot clip it.
  */
-export function RelativeTime({ value }: { value: string }) {
+export function RelativeTime({ value, compact = false }: { value: string; /** "9h" instead of "9h ago", for dense lists. The hover and tap tooltip is the same. */ compact?: boolean }) {
   // A label that can still change within the hour ("just now", "1m ago", "2m ago") keeps itself up to date.
   useClock(isWithinTheHour(value));
-  const label = formatRelativeTime(value);
+  const label = compact ? formatCompactRelativeTime(value) : formatRelativeTime(value);
   const absolute = formatAbsoluteTime(value);
   const tipId = useId();
   const anchor = useRef<HTMLTimeElement>(null);
