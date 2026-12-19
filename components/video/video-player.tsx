@@ -23,6 +23,7 @@ import { isRepeatTap, surfaceTap, wantsLandscape } from "@/lib/player-touch";
 import { useDelayedFlag } from "@/lib/use-delayed";
 import { formatDuration } from "@/lib/video";
 import { cn } from "@/lib/utils";
+import { claimView, sendView } from "@/lib/view-session";
 
 /** Everything the mini player needs to carry on exactly where the viewer's video was. */
 export type PlayerHandOff = {
@@ -242,7 +243,9 @@ export function VideoPlayer({
   const containerRef = useRef<HTMLDivElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
   const hideTimer = useRef<number | undefined>(undefined);
-  const counted = useRef(false);
+  // True once this play session has been reported as a view (or covered by a recent report); see lib/view-session.ts.
+  // A session ends when the video ends, leaves the active spot or the page is hidden (flushWatch), so a replay counts again.
+  const viewCounted = useRef(false);
   const pendingSeek = useRef<number | null>(startAt > 0 ? startAt : null);
   // Set when the viewer opens a video that was paused in the mini player: the next automatic start is skipped once.
   const skipAutoplay = useRef(false);
@@ -306,6 +309,7 @@ export function VideoPlayer({
 
   /** Sends how long this play session lasted so creators can see watch time in Insights. */
   function flushWatch() {
+    viewCounted.current = false;
     if (playStamp.current !== null) {
       watchedMs.current += performance.now() - playStamp.current;
       playStamp.current = null;
@@ -314,6 +318,17 @@ export function VideoPlayer({
     watchedMs.current = 0;
     if (seconds < 2 || typeof navigator.sendBeacon !== "function") return;
     navigator.sendBeacon(`/api/clips/${clipId}/watch`, new Blob([JSON.stringify({ seconds })], { type: "application/json" }));
+  }
+
+  /** Reports a view once this session has really played for a few seconds (not at the first frame, not once per loop). */
+  function maybeCountView() {
+    if (viewCounted.current) return;
+    const stamp = playStamp.current;
+    const played = watchedMs.current + (stamp === null ? 0 : performance.now() - stamp);
+    const decision = claimView(clipId, played, videoRef.current?.duration);
+    if (decision === "wait") return;
+    viewCounted.current = true;
+    if (decision === "send") sendView(clipId);
   }
 
   /** Pauses this player (scrolled away). Sound is a session setting, so nothing is muted here. */
@@ -615,10 +630,6 @@ export function VideoPlayer({
     // says so), instead of muting again until they open a clip. A browser that refused sound leaves it as it was.
     if (viewer && !video.muted && getSessionSound().on === null) setSessionSound({ on: true });
     onPlay?.();
-    if (!counted.current) {
-      counted.current = true;
-      void fetch(`/api/clips/${clipId}/view`, { method: "POST" });
-    }
   }
 
   /** Play or pause by what the element is doing, not by React's copy of it (which can lag behind a full screen change). */
@@ -1093,6 +1104,7 @@ export function VideoPlayer({
           onEnded={() => {
             intentPlaying.current = false;
             setPlaying(false);
+            maybeCountView();
             flushWatch();
             // Auto-play is on and there is a next video: open it, like the Down arrow (and from full screen, stay in full
             // screen). Nothing happens from a viewer that is not on screen. The next video starts under the same rules as any
@@ -1114,6 +1126,7 @@ export function VideoPlayer({
           onTimeUpdate={() => {
             const video = videoRef.current;
             if (video) setProgress(video.currentTime);
+            maybeCountView();
           }}
           onDurationChange={() => setDuration(videoRef.current?.duration || 0)}
           onError={() => {
